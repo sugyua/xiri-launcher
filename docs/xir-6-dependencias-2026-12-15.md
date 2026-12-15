@@ -19,13 +19,13 @@ separados por grupo, como pede o aceite da XIR-6.
 | rustls-webpki | 0.103.15 | 0.103.17 | RUSTSEC-2026-0382 (crypto-failure) |
 | serde_json | 1.0.151 | 1.0.157 | RUSTSEC-2026-0649/0650/0659 — o PR #2 ia só até 1.0.154, **insuficiente** (correção é ≥1.0.157) |
 | tokio | 1.53.2 | 1.53.4 | RUSTSEC-2026-0386 (memory-corruption) |
-| url | 2.5.8 | 2.5.9 | RUSTSEC-2026-0592 (DoS) |
+| url | 2.5.8 | 2.5.9 | RUSTSEC-2026-0592 (DoS); puxa `form_urlencoded` 1.2.2→1.2.3 |
 | rustix | 1.1.5 | 1.1.6 | RUSTSEC-2026-0486 |
 | webpki-root-certs | 1.0.9 | 1.0.12 | RUSTSEC-2026-0383 (crypto-failure) |
 | plist | 1.10.1 | 1.10.5 | sem aviso; patch do grupo cargo do PR #2 |
 | winresource | 0.1.31 | 0.1.34 | sem aviso; patch do grupo cargo do PR #2 |
 
-Checksums e conjuntos de dependências conferidos no crates.io;
+Adaptação de código: no zip 9, `ZipFile::name()` retorna `Result<Cow<str>, ZipError>` — 6 pontos em `destinia_updates.rs`, `portable.rs` e `xiri_package.rs` passaram a propagar o erro. Checksums e conjuntos de dependências conferidos no crates.io;
 nenhum conjunto de dependências mudou além do `nix` do zip 9.
 Revarredura do lock novo: **zero vulnerabilidades**; restam só os
 avisos informativos abaixo.
