@@ -31,7 +31,7 @@ pub fn fetch_pages(cache: &CatalogCache, mut get: impl FnMut(&str, Option<&str>)
             return Err("Resposta GitHub muito grande".into());
         }
         let rows: Vec<Repository> = serde_json::from_str(&value.text).map_err(|e| format!("Catálogo inválido: {e}"))?;
-        let done = rows.len() <= 100;
+        let done = rows.len() < 100;
         repositories.extend(rows);
         next.pages.insert(page, value);
         if done {
