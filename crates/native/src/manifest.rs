@@ -58,4 +58,54 @@ mod tests {
         std::fs::write(&path, b"{not json").unwrap();
         assert_eq!(Manifest::load(&path), Manifest::default());
     }
+
+    #[test]
+    fn an_old_record_without_files_or_needs_root_gets_defaults() {
+        let record: Record = serde_json::from_str(
+            r#"{"version":"0.4.0","kind":"AppImage","path":"/x/y","installed_at":7}"#,
+        )
+        .unwrap();
+        assert_eq!(record.version, "0.4.0");
+        assert_eq!(record.kind, PackageKind::AppImage);
+        assert!(record.files.is_empty());
+        assert!(!record.needs_root);
+    }
+
+    #[test]
+    fn a_manifest_with_an_unknown_kind_loads_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("installed.json");
+        std::fs::write(
+            &path,
+            br#"{"apps":{"x":{"version":"1","kind":"NoSuchKind","path":"/x","installed_at":1}}}"#,
+        )
+        .unwrap();
+        assert_eq!(Manifest::load(&path), Manifest::default());
+        std::fs::write(&path, b"{}").unwrap();
+        assert_eq!(Manifest::load(&path), Manifest::default());
+    }
+
+    #[test]
+    fn save_creates_the_parent_folder_and_keeps_every_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested").join("installed.json");
+        let mut m = Manifest::default();
+        for name in ["zeta", "alfa"] {
+            m.apps.insert(
+                name.into(),
+                Record {
+                    version: "1.0.0".into(),
+                    kind: PackageKind::TarGz,
+                    path: format!("/x/{name}").into(),
+                    installed_at: 3,
+                    files: vec![format!("/x/{name}/bin").into()],
+                    needs_root: true,
+                },
+            );
+        }
+        m.save(&path).unwrap();
+        let loaded = Manifest::load(&path);
+        assert_eq!(loaded, m);
+        assert_eq!(loaded.apps.keys().collect::<Vec<_>>(), ["alfa", "zeta"]);
+    }
 }
