@@ -111,3 +111,44 @@ fn remove(path: &std::path::Path) -> Result<(), String> {
         Err(e) => Err(format!("couldn't remove {} ({e})", path.display())),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_login_identity_and_hidden_flag_are_stable() {
+        // Renaming either would orphan the entry a previous version registered
+        // (LaunchAgent/autostart file name, and the flag the app parses).
+        assert_eq!(ID, "io.github.sugyua.xiri-launcher");
+        assert_eq!(HIDDEN_FLAG, "--hidden");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn removing_a_missing_login_entry_is_fine_and_an_existing_one_goes_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("entry");
+        assert!(remove(&path).is_ok());
+        std::fs::write(&path, b"x").unwrap();
+        assert!(remove(&path).is_ok());
+        assert!(!path.exists());
+        assert!(remove(&path).is_ok());
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    #[test]
+    fn the_autostart_entry_lives_in_the_xdg_autostart_folder() {
+        if let Ok(path) = autostart() {
+            assert_eq!(path.file_name().unwrap(), "io.github.sugyua.xiri-launcher.desktop");
+            assert_eq!(path.parent().unwrap().file_name().unwrap(), "autostart");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn xml_escape_covers_the_plist_metacharacters() {
+        assert_eq!(xml_escape("a & b <c>"), "a &amp; b &lt;c&gt;");
+        assert_eq!(xml_escape("plain"), "plain");
+    }
+}
