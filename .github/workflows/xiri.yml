@@ -1,6 +1,8 @@
 name: Xiri Windows
 on:
   push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 concurrency:
   group: xiri-${{ github.ref }}
@@ -73,6 +75,27 @@ jobs:
         with:
           path: target
           key: xiri-${{ runner.os }}-${{ github.run_id }}
+  lint:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libwayland-dev libx11-dev libxcb1-dev \
+            libxcursor-dev libxi-dev libxinerama-dev libxkbcommon-dev \
+            libxrandr-dev
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+      - name: clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
   non-windows:
     name: Non-Windows check
     runs-on: ubuntu-latest
