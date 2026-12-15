@@ -1,0 +1,21 @@
+# XIR-6: atualizacoes de dependencias agrupadas, uma vez por semana.
+# Nao existia dependabot.yml no repo; os PRs #1/#2 de outubro ficaram
+# parados e conflitaram com a main.
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      cargo-dependencies:
+        patterns:
+          - "*"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns:
+          - "*"
