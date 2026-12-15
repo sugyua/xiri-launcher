@@ -181,8 +181,9 @@ fn package_files(zip_path: &Path, release: &DestiniaReleaseInfo) -> Result<Vec<P
             return Err(format!("Arquivo obrigatório ausente no ZIP: {mandatory}"));
         }
     }
-    let version_index =
-        (0..archive.len()).find(|&i| archive.by_index(i).ok().is_some_and(|f| f.name().is_ok_and(|n| n == format!("{prefix}VERSION").as_str()))).ok_or("VERSION ausente")?;
+    let version_index = (0..archive.len())
+        .find(|&i| archive.by_index(i).ok().is_some_and(|f| f.name().is_ok_and(|n| n == format!("{prefix}VERSION").as_str())))
+        .ok_or("VERSION ausente")?;
     let mut version = String::new();
     archive.by_index(version_index).map_err(|e| e.to_string())?.take(80).read_to_string(&mut version).map_err(|e| e.to_string())?;
     if version.trim() != version_from_tag(&release.tag)? {
