@@ -77,4 +77,19 @@ mod tests {
         // Out-of-range offsets saturate rather than overflow.
         assert_eq!(civil_at(i64::MAX, 3600), civil_at(i64::MAX, 0));
     }
+
+    #[test]
+    fn offsets_cross_month_year_and_leap_day_boundaries() {
+        // 2026-12-31 23:30 UTC: UTC+1 already reads the next year.
+        assert_eq!(civil_at(1_798_759_800, 0), (2026, 12, 31));
+        assert_eq!(civil_at(1_798_759_800, 3600), (2027, 1, 1));
+        // 2028-02-29 00:30 UTC: UTC-1 still reads the 28th of the leap February.
+        assert_eq!(civil_at(1_835_397_000, 0), (2028, 2, 29));
+        assert_eq!(civil_at(1_835_397_000, -3600), (2028, 2, 28));
+        // Before the epoch, and a half-hour zone (UTC+5:30) crossing midnight.
+        assert_eq!(civil_at(-1, 0), (1969, 12, 31));
+        assert_eq!(civil_at(1_791_412_200, 5 * 3600 + 1800), (2026, 10, 8));
+        // A negative offset saturates at the other end too.
+        assert_eq!(civil_at(i64::MIN, -3600), civil_at(i64::MIN, 0));
+    }
 }
