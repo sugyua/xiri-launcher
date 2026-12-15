@@ -62,7 +62,7 @@ impl GitHubSource {
 
     fn entry(&self, repo: &str, prereleases: bool) -> Option<Entry> {
         let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        cache.entries.get(repo).filter(|_| true).cloned()
+        cache.entries.get(repo).filter(|e| e.prereleases == prereleases).cloned()
     }
 
     fn store(&self, repo: &str, entry: Entry) {
