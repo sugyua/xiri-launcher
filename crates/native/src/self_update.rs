@@ -890,10 +890,17 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_file_must_be_signed_by_the_launchers_own_publisher() {
-        let (cmd, msiexec) = (system_program("cmd.exe"), system_program("msiexec.exe"));
+        let cmd = system_program("cmd.exe");
+        // A byte-for-byte copy keeps cmd.exe's Authenticode signature, so the two
+        // files share one publisher. (cmd.exe and msiexec.exe do not: their
+        // certificate subjects differ on current Windows runners, which is what
+        // turned this test red in CI.)
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("cmd-copy.exe");
+        std::fs::copy(&cmd, &copy).unwrap();
         // `cargo test` binaries are unsigned.
         let unsigned = std::env::current_exe().unwrap();
-        assert_eq!(signed_like(&cmd, &msiexec), Ok(()));
+        assert_eq!(signed_like(&cmd, &copy), Ok(()));
         assert!(signed_like(&cmd, &unsigned).is_err_and(|e| e.contains("isn't signed")));
         assert!(signed_like(&unsigned, &cmd).is_err_and(|e| e.contains("doesn't install updates")));
     }
