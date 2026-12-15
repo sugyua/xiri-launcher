@@ -1880,10 +1880,7 @@ fn a_not_installed_card_is_grey_until_the_pointer_is_over_it() {
     // heavily loaded Windows CI runners. The test should verify the hover effect,
     // not how quickly a separate image decoding thread gets scheduled.
     let mut ev = events();
-    ev.push(Event::AppIcon {
-        app: "cadcraft".into(),
-        bytes: include_bytes!("../../../assets/app-icons/cadcraft.png").to_vec(),
-    });
+    ev.push(Event::AppIcon { app: "cadcraft".into(), bytes: include_bytes!("../../../assets/app-icons/cadcraft.png").to_vec() });
     let (mut h, _) = harness_with(ev, ViewMode::Grid, egui::Theme::Dark, true, 1.0);
     h.set_size(egui::vec2(1180.0, 1100.0));
     h.run_steps(8);
