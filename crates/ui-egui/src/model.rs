@@ -121,7 +121,7 @@ pub fn entry_status_text(e: &AppEntry, status: &AppStatus, manage_apps: bool) ->
 /// Sort rank for "by status": things needing attention first.
 pub fn status_rank(status: &AppStatus) -> u8 {
     match status {
-        AppStatus::UpdateAvailable => 7,
+        AppStatus::UpdateAvailable => 0,
         AppStatus::Installed => 1,
         AppStatus::UpToDate => 2,
         AppStatus::Available => 3,
