@@ -61,10 +61,7 @@ mod tests {
 
     #[test]
     fn an_old_record_without_files_or_needs_root_gets_defaults() {
-        let record: Record = serde_json::from_str(
-            r#"{"version":"0.4.0","kind":"AppImage","path":"/x/y","installed_at":7}"#,
-        )
-        .unwrap();
+        let record: Record = serde_json::from_str(r#"{"version":"0.4.0","kind":"AppImage","path":"/x/y","installed_at":7}"#).unwrap();
         assert_eq!(record.version, "0.4.0");
         assert_eq!(record.kind, PackageKind::AppImage);
         assert!(record.files.is_empty());
@@ -75,11 +72,7 @@ mod tests {
     fn a_manifest_with_an_unknown_kind_loads_as_empty() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("installed.json");
-        std::fs::write(
-            &path,
-            br#"{"apps":{"x":{"version":"1","kind":"NoSuchKind","path":"/x","installed_at":1}}}"#,
-        )
-        .unwrap();
+        std::fs::write(&path, br#"{"apps":{"x":{"version":"1","kind":"NoSuchKind","path":"/x","installed_at":1}}}"#).unwrap();
         assert_eq!(Manifest::load(&path), Manifest::default());
         std::fs::write(&path, b"{}").unwrap();
         assert_eq!(Manifest::load(&path), Manifest::default());
@@ -106,6 +99,6 @@ mod tests {
         m.save(&path).unwrap();
         let loaded = Manifest::load(&path);
         assert_eq!(loaded, m);
-        assert_eq!(loaded.apps.keys().collect::<Vec<_>>(), ["alfa", "zeta"]);
+        assert_eq!(loaded.apps.keys().map(String::as_str).collect::<Vec<_>>(), ["alfa", "zeta"]);
     }
 }
