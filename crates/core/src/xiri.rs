@@ -220,3 +220,207 @@ pub fn trusted_download_url(url: &str, repo: &str) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Asset, Release};
+
+    fn app(id: &str, repo: &str) -> AppInfo {
+        AppInfo {
+            id: id.into(),
+            name: id.into(),
+            tagline: String::new(),
+            repo: repo.into(),
+            color: [0, 0, 0],
+            ink_light: [0, 0, 0],
+            ink_dark: [0, 0, 0],
+            default_branch: "main".into(),
+            manifest: None,
+            manifest_error: None,
+        }
+    }
+
+    fn repo(name: &str, owner: &str) -> Repository {
+        Repository {
+            name: name.into(),
+            full_name: format!("{owner}/{name}"),
+            owner: Owner { login: owner.into() },
+            description: None,
+            default_branch: "main".into(),
+            fork: false,
+            archived: false,
+            private: false,
+        }
+    }
+
+    #[test]
+    fn trusted_only_for_the_owners_repo_matching_the_id() {
+        assert!(app("destinia", "sugyua/destinia").trusted());
+        // Owner/repo case does not matter; the id must still be the repo name.
+        assert!(app("destinia", "Sugyua/Destinia").trusted());
+        assert!(!app("destinia", "other/destinia").trusted());
+        assert!(!app("destinia", "sugyua/other").trusted());
+        assert!(!app("../destinia", "sugyua/../destinia").trusted());
+        assert!(!app("a/b", "sugyua/a/b").trusted());
+        assert!(!app("", "sugyua/").trusted());
+    }
+
+    #[test]
+    fn app_urls_and_stems_come_from_the_repo_and_id() {
+        let a = app("sensor-panel", "sugyua/sensor-panel");
+        assert_eq!(a.repo_url(), "https://github.com/sugyua/sensor-panel");
+        assert_eq!(a.releases_url(), "https://github.com/sugyua/sensor-panel/releases");
+        assert_eq!(a.website(), a.repo_url());
+        assert_eq!(a.stems().collect::<Vec<_>>(), ["sensor-panel"]);
+    }
+
+    #[test]
+    fn craft_app_conversion_keeps_identity_and_starts_without_a_manifest() {
+        let launcher = AppInfo::from(&crate::catalog::LAUNCHER);
+        assert_eq!(launcher.id, "xiri-launcher");
+        assert_eq!(launcher.default_branch, "main");
+        assert!(launcher.manifest.is_none() && launcher.manifest_error.is_none());
+        assert!(launcher.trusted());
+        // The built-in suite lives under another owner, so it is never "owned".
+        let suite = AppInfo::from(&crate::SUITE[0]);
+        assert_eq!(suite.repo, format!("storytold/{}", suite.id));
+        assert!(!suite.trusted());
+    }
+
+    #[test]
+    fn manifest_defaults_are_visible_program_without_windows_package() {
+        let m = parse_manifest(br#"{"schema_version":1}"#).unwrap();
+        assert!(m.visible);
+        assert_eq!(m.category, Category::Program);
+        assert!(m.title.is_none() && m.description.is_none() && m.icon.is_none() && m.windows.is_none());
+    }
+
+    #[test]
+    fn manifest_accepts_a_hidden_game_with_icon_and_exe_entry() {
+        let m = parse_manifest(
+            br#"{"schema_version":1,"visible":false,"category":"game","description":"d","icon":"icons/app.png","windows":{"asset":"app-windows.zip","entry":{"kind":"exe","path":"App/APP.EXE"}}}"#,
+        )
+        .unwrap();
+        assert!(!m.visible);
+        assert_eq!(m.category, Category::Game);
+        assert_eq!(m.icon.as_deref(), Some("icons/app.png"));
+        let windows = m.windows.unwrap();
+        assert_eq!(windows.entry.kind, EntryKind::Exe);
+        assert_eq!(windows.asset, "app-windows.zip");
+    }
+
+    #[test]
+    fn manifest_rejects_oversize_bad_json_schema_and_unknown_enums() {
+        assert!(parse_manifest(&vec![b' '; 65_537]).is_err());
+        assert!(parse_manifest(b"not json").is_err());
+        assert!(parse_manifest(br#"{"schema_version":0}"#).is_err());
+        assert!(parse_manifest(br#"{}"#).is_err());
+        assert!(parse_manifest(br#"{"schema_version":1,"category":"tool"}"#).is_err());
+        assert!(parse_manifest(br#"{"schema_version":1,"windows":{"asset":"x.zip","entry":{"kind":"bat","path":"x.bat"}}}"#).is_err());
+    }
+
+    #[test]
+    fn manifest_icon_must_be_a_relative_lowercase_png() {
+        assert!(parse_manifest(br#"{"schema_version":1,"icon":"a/b.png"}"#).is_ok());
+        // The extension check is case-sensitive on purpose: the path is fetched as written.
+        assert!(parse_manifest(br#"{"schema_version":1,"icon":"icon.PNG"}"#).is_err());
+        assert!(parse_manifest(br#"{"schema_version":1,"icon":"/icon.png"}"#).is_err());
+        assert!(parse_manifest(br#"{"schema_version":1,"icon":"icons\\app.png"}"#).is_err());
+    }
+
+    #[test]
+    fn manifest_windows_package_must_be_a_flat_zip_with_matching_entry() {
+        let manifest = |asset: &str, kind: &str, path: &str| {
+            parse_manifest(
+                format!(r#"{{"schema_version":1,"windows":{{"asset":"{asset}","entry":{{"kind":"{kind}","path":"{path}"}}}}}}"#).as_bytes(),
+            )
+        };
+        assert!(manifest("app.zip", "powershell", "Painel.PS1").is_ok());
+        assert!(manifest("dir/app.zip", "exe", "app.exe").is_err());
+        assert!(manifest("app.tar", "exe", "app.exe").is_err());
+        assert!(manifest("../app.zip", "exe", "app.exe").is_err());
+        assert!(manifest("app.zip", "exe", "app.ps1").is_err());
+        assert!(manifest("app.zip", "powershell", "app.exe").is_err());
+        assert!(manifest("app.zip", "exe", "CON.exe").is_err());
+    }
+
+    #[test]
+    fn entry_paths_reject_reserved_names_controls_and_overlong_paths() {
+        for path in ["COM1", "lpt9.txt", "a\u{7}b", "a<b", "a|b", "a?b", "a*b", "a\"b", "app.", "app "] {
+            assert!(!valid_entry_path(path), "{path:?}");
+        }
+        // Only the exact reserved stems are blocked, not names that merely start alike.
+        for path in ["COM10", "console", "contact.txt", ".hidden/app.exe"] {
+            assert!(valid_entry_path(path), "{path:?}");
+        }
+        assert!(valid_entry_path(&"a".repeat(240)));
+        assert!(!valid_entry_path(&"a".repeat(241)));
+    }
+
+    #[test]
+    fn catalog_sorts_dedups_and_filters_untrusted_rows() {
+        let mut private = repo("secret", OWNER);
+        private.private = true;
+        let mut mismatched = repo("renamed", OWNER);
+        mismatched.full_name = format!("{OWNER}/other");
+        let mut described = repo("beta", "Sugyua");
+        described.description = Some("Beta app".into());
+        described.default_branch = "dev".into();
+        let apps = catalog(vec![
+            repo("zebra", OWNER),
+            repo("alpha", OWNER),
+            repo("Alpha", OWNER),
+            described,
+            private,
+            mismatched,
+            repo("..", OWNER),
+            repo("bad:name", OWNER),
+        ]);
+        let ids: Vec<_> = apps.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["alpha", "beta", "zebra"]);
+        assert_eq!(apps[1].tagline, "Beta app");
+        assert_eq!(apps[1].default_branch, "dev");
+        assert_eq!(apps[0].tagline, "");
+        assert!(apps.iter().all(|a| a.manifest.is_none() && a.trusted()));
+    }
+
+    #[test]
+    fn package_asset_needs_manifest_checksum_and_no_manifest_error() {
+        let asset = |name: &str| Asset { name: name.into(), size: 0, url: String::new(), sha256: None };
+        let release = |names: &[&str]| Release { assets: names.iter().map(|n| asset(n)).collect(), ..Release::default() };
+        let mut a = app("destinia", "sugyua/destinia");
+        a.manifest = parse_manifest(br#"{"schema_version":1,"windows":{"asset":"app.zip","entry":{"kind":"exe","path":"app.exe"}}}"#).ok();
+        let full = release(&["app.zip", "SHA256SUMS.txt"]);
+        assert_eq!(package_asset(&a, &full).map(|x| x.name.as_str()), Some("app.zip"));
+        // No checksum file, a differently-cased one, or the asset itself missing: no download.
+        assert!(package_asset(&a, &release(&["app.zip"])).is_none());
+        assert!(package_asset(&a, &release(&["app.zip", "sha256sums.txt"])).is_none());
+        assert!(package_asset(&a, &release(&["SHA256SUMS.txt"])).is_none());
+        a.manifest_error = Some("broken".into());
+        assert!(package_asset(&a, &full).is_none());
+        a.manifest_error = None;
+        a.manifest = None;
+        assert!(package_asset(&a, &full).is_none());
+    }
+
+    #[test]
+    fn trusted_download_url_rejects_whitespace_backslashes_and_lookalike_hosts() {
+        let repo = "sugyua/sensor-panel";
+        assert!(trusted_download_url("https://objects.githubusercontent.com/a?signature=abc", repo));
+        assert!(trusted_download_url("https://github-releases.githubusercontent.com/a", repo));
+        for url in [
+            "",
+            "https://",
+            "https://github.com@evil.test/sugyua/sensor-panel/releases/download/v1/a.zip",
+            "https://github.com.evil.test/sugyua/sensor-panel/releases/download/v1/a.zip",
+            "https://github.com/sugyua/sensor-panel/releases/download/v1/a b.zip",
+            "https://github.com\\sugyua\\sensor-panel\\a.zip",
+            "https://evil.test/a.zip",
+        ] {
+            assert!(!trusted_download_url(url, repo), "{url}");
+        }
+        let long = format!("https://objects.githubusercontent.com/{}", "a".repeat(16_384));
+        assert!(!trusted_download_url(&long, repo));
+    }
+}
