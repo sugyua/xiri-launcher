@@ -13,7 +13,8 @@ pub fn extract_verified<R: Read + Seek>(reader: R, destination: &Path) -> Result
     let mut total = 0u64;
     for index in 0..zip.len() {
         let file = zip.by_index(index).map_err(|e| e.to_string())?;
-        let name = file.name().trim_end_matches('/');
+        let raw_name = file.name().map_err(|e| e.to_string())?;
+        let name = raw_name.trim_end_matches('/');
         if !valid_entry_path(name) || !names.insert(name.to_lowercase()) || file.is_symlink() {
             return Err("ZIP contém caminho inválido, link ou nomes conflitantes".into());
         }
@@ -40,7 +41,8 @@ pub fn extract_verified<R: Read + Seek>(reader: R, destination: &Path) -> Result
     }
     for index in 0..zip.len() {
         let file = zip.by_index(index).map_err(|e| e.to_string())?;
-        let target = destination.join(file.name());
+        let raw_name = file.name().map_err(|e| e.to_string())?;
+        let target = destination.join(&*raw_name);
         if file.is_dir() {
             std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
             continue;
