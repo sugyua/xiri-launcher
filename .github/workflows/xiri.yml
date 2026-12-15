@@ -11,7 +11,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -35,7 +35,7 @@ jobs:
           if (-not $preview) { throw 'Xiri preview test executable was not produced.' }
           & $preview --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: xiri-interface
           path: dist/previews/*.png
@@ -62,7 +62,7 @@ jobs:
           Compress-Archive -Path dist/xiri/* -DestinationPath "dist/$name"
           $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLower()
           "$hash  $name" | Set-Content dist/SHA256SUMS.txt -Encoding utf8NoBOM
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: xiri-launcher-windows-x64
           path: |
@@ -77,7 +77,7 @@ jobs:
     name: Non-Windows check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: System dependencies
@@ -92,7 +92,7 @@ jobs:
   packaging-lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Shell scripts
         run: shellcheck packaging/*.sh packaging/*/*.sh packaging/linux/AppRun
       - uses: actions/setup-go@v5
