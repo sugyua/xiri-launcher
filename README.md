@@ -1,6 +1,8 @@
 # Xiri Launcher para Windows — 0.1.0 Beta 2
 
 > **Versão Beta: compilação e testes automatizados aprovados; teste manual no Windows e instalação real de programas ainda pendentes.**
+>
+> Roteiro do teste manual: [docs/teste-beta.md](docs/teste-beta.md).
 
 Launcher dos programas e jogos de [sugyua](https://github.com/sugyua), baseado no código aberto do [ArtCraft Launcher](https://github.com/storytold/craft-launcher). Preserva o desenho da interface nativa Rust/egui, com identidade Xiri e catálogo consultado no GitHub.
 
