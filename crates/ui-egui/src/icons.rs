@@ -77,13 +77,13 @@ fn desaturate(pixels: &mut [u8]) {
     }
 }
 
-/// The ArtCraft wordmark, as supplied: dark ink for light backgrounds, white for dark ones.
-/// An ArtCraft trademark, not covered by the MIT/Apache license (`docs/brand/LICENSE-brand.txt`).
+/// The Xiri wordmark: dark ink for light backgrounds, white for dark ones.
+/// Original Xiri identity, MIT OR Apache-2.0 (see `ATTRIBUTION.md`).
 pub fn artcraft_logo(dark_background: bool) -> ImageSource<'static> {
     if dark_background { egui::include_image!("../../../assets/xiri/logo-white.svg") } else { egui::include_image!("../../../assets/xiri/logo.svg") }
 }
 
-/// The ArtCraft wordmark's width / height (its SVG view box: 1038.05 × 108).
+/// The Xiri wordmark's width / height ratio.
 pub const ARTCRAFT_LOGO_ASPECT: f32 = 250.0 / 28.0;
 
 /// A social service's logo (Simple Icons, white, for tinting), by its name in `catalog::SOCIAL`.
@@ -101,7 +101,7 @@ pub fn social(service: &str) -> Option<ImageSource<'static>> {
     })
 }
 
-/// The ArtCraft "A" mark in blue, as supplied: the launcher's app icon and getartcraft.com's favicon.
+/// The Xiri X mark: the launcher's app icon (original identity, MIT OR Apache-2.0).
 pub fn artcraft_mark() -> ImageSource<'static> {
     egui::include_image!("../../../assets/xiri/mark.svg")
 }
