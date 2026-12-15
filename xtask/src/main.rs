@@ -122,6 +122,3 @@ fn cmd_ci() -> Result<(), String> {
     println!("\nCI summary: all {} steps passed ({})", done.len(), done.join(", "));
     Ok(())
 }
-
-// XIR-8: violação proposital temporária para provar o gate (removida no commit seguinte).
-pub fn xir8_gate_probe() -> i32 { let value = 1; value + 0 }
