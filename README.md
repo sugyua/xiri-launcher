@@ -38,7 +38,12 @@ A instalação integrada requer o Xiri **portátil Windows x64**, extraído com 
 | `crates/native` | GitHub, cache, pacotes e execução local |
 | `crates/ui-egui` | Interface compartilhada, grade, tabela e configurações |
 | `apps/xiri-launcher` | Aplicativo desktop |
+| `apps/xiri-launcher-web` | Versão no navegador (wasm) |
+| `xtask` | Ferramenta do workspace (CI local, ícones, versão) |
+| `packaging` | Empacotamento por sistema |
 | `assets/xiri` | Identidade própria Xiri |
+
+Mapa completo conferido contra o código: [docs/arquitetura.md](docs/arquitetura.md).
 
 ## Recursos presentes no código
 
