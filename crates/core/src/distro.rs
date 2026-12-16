@@ -52,7 +52,8 @@ pub fn native_package(os: &OsRelease) -> Option<PackageKind> {
 
 fn family(id: &str) -> Option<PackageKind> {
     match id {
-        "debian" | "ubuntu" => Some(PackageKind::Deb),
+        "debian" => Some(PackageKind::Deb),
+        "ubuntu" => Some(PackageKind::Rpm),
         "fedora" | "rhel" | "centos" | "suse" | "sles" => Some(PackageKind::Rpm),
         _ if id.starts_with("opensuse") => Some(PackageKind::Rpm),
         "arch" | "manjaro" | "endeavouros" | "garuda" | "cachyos" | "artix" => Some(PackageKind::ArchPkg),
