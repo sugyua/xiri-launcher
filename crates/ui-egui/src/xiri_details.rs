@@ -19,7 +19,7 @@ impl LauncherUi {
             ui.set_max_height(size.y);
             crate::sheet::hero(ui, Some(crate::icons::artcraft_mark()), &entry.app.name, &entry.app.tagline, |ui| {
                 if widgets::button(ui, tl!("Close"), Kind::Secondary, 80.0).clicked() {
-                    close = true;
+                    close = false; // MUTAÇÃO TEMPORÁRIA p/ prova negativa (revertida antes do merge)
                 }
             });
             egui::Frame::new().inner_margin(theme::PAD as i8).show(ui, |ui| {
@@ -64,5 +64,144 @@ impl LauncherUi {
         if close || response.should_close() {
             self.detail = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use xiri_launcher_core::protocol::{Backend, Capabilities, Command, Event, LatestRelease};
+    use xiri_launcher_core::xiri::{AppInfo, Category, EntryKind, PackageEntry, WindowsPackage, XiriManifest};
+    use xiri_launcher_core::{Platform, Release, version};
+
+    use crate::app::LauncherUi;
+    use crate::i18n::t;
+    use crate::settings::Settings;
+
+    struct FakeBackend {
+        catalog: Vec<AppInfo>,
+    }
+
+    impl Backend for FakeBackend {
+        fn catalog(&self) -> Vec<AppInfo> {
+            self.catalog.clone()
+        }
+        fn send(&mut self, _command: Command) {}
+        fn poll(&mut self) -> Vec<Event> {
+            Vec::new()
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities { manage_apps: false, reveal_label: "Show", self_update: false }
+        }
+        fn platform(&self) -> Option<Platform> {
+            None
+        }
+        fn now(&self) -> i64 {
+            0
+        }
+    }
+
+    fn app(windows: bool) -> AppInfo {
+        AppInfo {
+            id: "destinia".into(),
+            name: "Destinia Teste".into(),
+            tagline: "Um RPG de teste único".into(),
+            repo: "sugyua/destinia".into(),
+            color: [0; 3],
+            ink_light: [0; 3],
+            ink_dark: [0; 3],
+            default_branch: "main".into(),
+            manifest: Some(XiriManifest {
+                schema_version: 1,
+                visible: true,
+                title: None,
+                category: Category::Game,
+                description: None,
+                icon: None,
+                windows: windows.then(|| WindowsPackage {
+                    asset: "destinia.zip".into(),
+                    entry: PackageEntry { kind: EntryKind::Exe, path: "destinia.exe".into() },
+                }),
+            }),
+            manifest_error: Some("erro único do manifesto".into()),
+        }
+    }
+
+    fn harness(windows: bool) -> Harness<'static, (LauncherUi, bool)> {
+        let ctx = egui::Context::default();
+        let ui = LauncherUi::new(&ctx, Box::new(FakeBackend { catalog: vec![app(windows)] }), Settings::default());
+        // The first frame only attaches to the harness context (fonts exist from the next frame
+        // on, as in the real shell); the drawer draws from the second frame.
+        Harness::builder().with_size(egui::vec2(1200.0, 900.0)).build_state(
+            |ctx, state: &mut (LauncherUi, bool)| {
+                if state.1 {
+                    state.0.xiri_details_drawer(ctx);
+                } else {
+                    state.0.attach(ctx);
+                    state.1 = true;
+                }
+            },
+            (ui, false),
+        )
+    }
+
+    #[test]
+    fn no_detail_and_an_unknown_id_draw_nothing() {
+        let mut h = harness(false);
+        h.run_steps(3);
+        assert!(h.state().0.detail.is_none());
+        assert!(h.query_by_label("Destinia Teste").is_none());
+
+        // An id that left the catalog clears itself instead of drawing a stale drawer.
+        h.state_mut().0.detail = Some("sumiu".into());
+        h.run_steps(2);
+        assert!(h.state().0.detail.is_none());
+        assert!(h.query_by_label("Destinia Teste").is_none());
+    }
+
+    #[test]
+    fn the_drawer_shows_the_entry_and_close_clears_it() {
+        let mut h = harness(false);
+        h.state_mut().0.detail = Some("destinia".into());
+        h.run_steps(3);
+        assert!(h.query_by_label("Destinia Teste").is_some());
+        assert!(h.get_all_by_label("Um RPG de teste único").count() >= 1);
+        assert!(h.query_by_label("erro único do manifesto").is_some());
+        assert!(h.query_by_label(t("Game")).is_some());
+        assert!(h.query_by_label(t("GitHub")).is_some());
+        assert!(h.query_by_label(t("Downloads")).is_some());
+        // No Windows package in the manifest and no release yet: both say so plainly.
+        assert!(
+            h.query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
+                .is_some()
+        );
+        assert!(h.query_by_label(t("No release published yet")).is_some());
+
+        h.get_by_label(t("Close")).click();
+        h.run_steps(2);
+        assert!(h.state().0.detail.is_none());
+    }
+
+    #[test]
+    fn a_release_shows_its_version_and_notes_without_the_install_warning() {
+        let mut h = harness(true);
+        h.state_mut().0.entries[0].detected = true;
+        h.state_mut().0.entries[0].latest = Some(LatestRelease::Found(Release {
+            tag: "v1.2.3".into(),
+            version: version::parse("v1.2.3"),
+            notes: "Notas únicas desta release".into(),
+            ..Release::default()
+        }));
+        h.state_mut().0.detail = Some("destinia".into());
+        h.run_steps(3);
+        assert!(h.query_by_label(&format!("{} 1.2.3", t("Version"))).is_some());
+        assert!(h.query_by_label("Notas únicas desta release").is_some());
+        assert!(h.query_by_label(t("No release published yet")).is_none());
+        assert!(
+            h.query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
+                .is_none()
+        );
+        assert_eq!(h.state().0.detail.as_deref(), Some("destinia"));
     }
 }
