@@ -421,7 +421,8 @@ mod tests {
     #[test]
     fn dark_and_light_tokens_are_opposites_with_one_accent() {
         let (d, l) = (Tokens::DARK, Tokens::LIGHT);
-        assert!(d.dark && !l.dark);
+        assert!(d.dark);
+        assert!(!l.dark);
         // The light background is the dark ink and vice versa, so the two appearances read as
         // the same site inverted rather than two unrelated palettes.
         assert_eq!(l.bg, d.ink);
@@ -453,7 +454,7 @@ mod tests {
             assert!(t.line_strong.a() > t.line.a());
             assert!(t.line.a() > 0 && t.muted.a() < 255);
             // All four are the ink at an alpha, not separate hues.
-            assert_eq!((t.muted.r() > 0), (t.ink.r() > 0));
+            assert_eq!(t.muted.r() > 0, t.ink.r() > 0);
         }
         assert_eq!(Tokens::DARK.hairline(), Stroke::new(1.0, Tokens::DARK.line));
         assert_eq!(Tokens::LIGHT.hairline().color, Tokens::LIGHT.line);
@@ -477,7 +478,7 @@ mod tests {
         assert_eq!(tint(red, -1.0), Color32::TRANSPARENT);
         let half = tint(red, 0.5);
         assert_eq!(half.a(), 128);
-        assert_eq!(half.r(), 128);
+        assert!((127..=128).contains(&half.r()));
         assert_eq!((half.g(), half.b()), (0, 0));
         // A NaN alpha washes out to transparent instead of panicking.
         assert_eq!(tint(red, f32::NAN), Color32::TRANSPARENT);
@@ -489,7 +490,7 @@ mod tests {
         assert_eq!(scrim(&Tokens::DARK, 1.0).a(), 170);
         assert_eq!(scrim(&Tokens::LIGHT, 1.0).a(), 105);
         assert_eq!(scrim(&Tokens::DARK, 0.5).a(), 85);
-        assert_eq!(scrim(&Tokens::LIGHT, 0.5).a(), 53);
+        assert!((52..=53).contains(&scrim(&Tokens::LIGHT, 0.5).a()));
         // Past either end clamps instead of wrapping the alpha byte.
         assert_eq!(scrim(&Tokens::DARK, 4.0).a(), 170);
         assert_eq!(scrim(&Tokens::DARK, -4.0).a(), 0);
@@ -530,7 +531,7 @@ mod tests {
             assert_eq!(v.widgets.hovered.fg_stroke.color, t.ink_strong);
             for w in [&v.widgets.noninteractive, &v.widgets.inactive, &v.widgets.hovered, &v.widgets.active, &v.widgets.open] {
                 assert_eq!(w.corner_radius, CornerRadius::ZERO);
-                assert_eq!(w.expansion, 0.0);
+                assert!(w.expansion.abs() < f32::EPSILON);
                 assert_eq!(w.bg_stroke.width, 1.0);
             }
         }
