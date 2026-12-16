@@ -203,4 +203,67 @@ mod tests {
         assert_eq!(pdf.website(), "https://getartcraft.com/apps/pdfcraft");
         assert_eq!(CraftApp::by_id("wordcraft").unwrap().website(), "https://getartcraft.com/apps/wordcraft");
     }
+
+    #[test]
+    fn urls_and_bundle_id_follow_the_id_and_repo() {
+        for a in &SUITE {
+            assert_eq!(a.bundle_id(), format!("ai.storyteller.{}", a.id));
+            assert_eq!(a.repo_url(), format!("https://github.com/storytold/{}", a.id));
+            assert_eq!(a.releases_url(), format!("https://github.com/storytold/{}/releases", a.id));
+            assert_eq!(a.website(), format!("https://getartcraft.com/apps/{}", a.id));
+            assert_eq!(CraftApp::by_id(a.id), Some(a));
+        }
+        // Lookup is exact: no case folding, no former ids, and the launcher is not in the suite.
+        assert_eq!(CraftApp::by_id("PhotoCraft"), None);
+        assert_eq!(CraftApp::by_id("printcraft"), None);
+        assert_eq!(CraftApp::by_id("xiri-launcher"), None);
+        assert_eq!(CraftApp::by_id(""), None);
+    }
+
+    #[test]
+    fn only_pdfcraft_carries_former_names_and_every_app_is_fully_described() {
+        let mut names: Vec<_> = SUITE.iter().map(|a| a.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), SUITE.len());
+        let mut colors: Vec<_> = SUITE.iter().map(|a| a.color).collect();
+        colors.sort_unstable();
+        colors.dedup();
+        assert_eq!(colors.len(), SUITE.len());
+        for a in &SUITE {
+            assert!(!a.tagline.is_empty(), "{} has no tagline", a.id);
+            assert_ne!(a.ink_light, a.ink_dark, "{} reuses one ink for both themes", a.id);
+            if a.id != "pdfcraft" {
+                assert_eq!(a.stems().collect::<Vec<_>>(), [a.id]);
+                assert_eq!(a.names().collect::<Vec<_>>(), [a.name]);
+            }
+        }
+    }
+
+    #[test]
+    fn suite_display_order_is_locked() {
+        let ids: Vec<_> = SUITE.iter().map(|a| a.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "photocraft", "vectorcraft", "filmcraft", "lightcraft", "pdfcraft", "effectcraft", "designcraft", "figcraft", "wordcraft",
+                "soundcraft", "deckcraft", "cadcraft", "gridcraft"
+            ]
+        );
+    }
+
+    #[test]
+    fn launcher_constants_agree_with_each_other() {
+        assert_eq!(LAUNCHER.id, LAUNCHER_ID);
+        assert_eq!(LAUNCHER.repo, LAUNCHER_REPO);
+        assert_eq!(LAUNCHER.repo_url(), "https://github.com/sugyua/xiri-launcher");
+        assert_eq!(LAUNCHER.releases_url(), "https://github.com/sugyua/xiri-launcher/releases");
+        assert_eq!(LAUNCHER.stems().collect::<Vec<_>>(), ["xiri-launcher"]);
+        assert_eq!(LAUNCHER.names().collect::<Vec<_>>(), ["Xiri Launcher"]);
+        assert!(!SUITE.contains(&LAUNCHER));
+        assert_eq!(GITHUB_OWNER, "storytold");
+        for a in &SUITE {
+            assert!(a.repo.starts_with(&format!("{GITHUB_OWNER}/")), "{} lives outside {GITHUB_OWNER}", a.id);
+        }
+    }
 }
