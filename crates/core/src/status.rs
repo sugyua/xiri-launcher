@@ -155,14 +155,14 @@ mod tests {
         }
         // A release was found but its version couldn't be read.
         let unversioned = Latest::Found { version: None, has_asset: true };
-        assert_eq!(status(Some(&inst("0.4.0")), unversioned), AppStatus::Installed);
+        assert_eq!(status(Some(&inst("0.4.0")), unversioned.clone()), AppStatus::Installed);
         // Neither side has a version.
         assert_eq!(status(Some(&inst("garbage")), unversioned), AppStatus::Installed);
         // For an installed copy the asset list doesn't hide the verdict: a newer
         // release with no asset for this platform is still an update, and the
         // same version is still up to date.
         let no_asset = Latest::Found { version: Some(&v5), has_asset: false };
-        assert_eq!(status(Some(&inst("0.4.0")), no_asset), AppStatus::UpdateAvailable);
+        assert_eq!(status(Some(&inst("0.4.0")), no_asset.clone()), AppStatus::UpdateAvailable);
         assert_eq!(status(Some(&inst("0.5.0")), no_asset), AppStatus::UpToDate);
     }
 
