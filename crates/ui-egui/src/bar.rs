@@ -98,7 +98,9 @@ mod tests {
     #[test]
     fn view_toggle_is_two_adjacent_squares_and_clicking_switches() {
         let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
-            |ui, view: &mut ViewMode| view_toggle(ui, view, ["Cards", "Table"]),
+            |ui, view: &mut ViewMode| {
+                ui.horizontal(|ui| view_toggle(ui, view, ["Cards", "Table"]));
+            },
             ViewMode::Grid,
         );
         h.run_steps(2);
