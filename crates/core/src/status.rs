@@ -68,10 +68,7 @@ pub struct Installed {
 /// hand) may spell it `v0.5`, `0.5` or not at all, and a version this build
 /// can't read must not lose the whole record (source, location, package) —
 /// it becomes `None`, exactly like a copy whose version couldn't be read.
-fn de_version<'de, D>(deserializer: D) -> Result<Option<Version>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
+fn de_version<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Version>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     Ok(match value {
         Some(serde_json::Value::String(text)) => version::parse(&text),
