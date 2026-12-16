@@ -168,7 +168,17 @@ ID_LIKE=debian
         // Lower-case keys are not os-release keys, mismatched quotes keep the
         // value unrecognised, and `=` glued into the value is not a family:
         // all fall back to AppImages instead of a guessed package format.
-        for text in ["id=fedora\n", "Id=fedora\n", "ID=\"fedora'\n", "ID='fedora\"\n", "ID=fedora=extra\n", "ID==fedora\n", "ID\n", "=fedora\n", "ID=fedora # comment\n"] {
+        for text in [
+            "id=fedora\n",
+            "Id=fedora\n",
+            "ID=\"fedora'\n",
+            "ID='fedora\"\n",
+            "ID=fedora=extra\n",
+            "ID==fedora\n",
+            "ID\n",
+            "=fedora\n",
+            "ID=fedora # comment\n",
+        ] {
             assert_eq!(native(text), None, "{text:?}");
         }
         // The openSUSE prefix needs its boundary.
