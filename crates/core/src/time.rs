@@ -57,10 +57,13 @@ pub fn parse_rfc3339(text: &str) -> Option<i64> {
     let tail = tail.strip_prefix('.').map_or(tail, |t| t.trim_start_matches(|c: char| c.is_ascii_digit()));
     let offset = match tail {
         "" | "Z" | "z" => 0,
-        t if t.len() == 6 && (t.starts_with('+') || t.starts_with('-')) => {
+        t if t.len() == 6 && (t.starts_with('+') || t.starts_with('-')) && t.get(3..4) == Some(":") => {
             let sign = if t.starts_with('-') { -1 } else { 1 };
             let oh: i64 = t.get(1..3)?.parse().ok()?;
             let om: i64 = t.get(4..6)?.parse().ok()?;
+            if oh > 23 || om > 59 {
+                return None;
+            }
             sign * (oh * 3600 + om * 60)
         }
         _ => return None,
@@ -220,5 +223,58 @@ mod tests {
         }
         assert_eq!(month_short_en(0), "?");
         assert_eq!(month_short_en(13), "?");
+    }
+
+    #[test]
+    fn parse_accepts_the_spellings_github_and_friends_send() {
+        let base = Some(1_791_471_170);
+        // Separator and zone-letter case, a missing zone, and surrounding space.
+        assert_eq!(parse_rfc3339("2026-10-08 14:52:50Z"), base);
+        assert_eq!(parse_rfc3339("2026-10-08t14:52:50z"), base);
+        assert_eq!(parse_rfc3339("2026-10-08T14:52:50"), base);
+        assert_eq!(parse_rfc3339("  2026-10-08T14:52:50Z  "), base);
+        // Negative offset and fractional seconds (truncated, never rounded up).
+        assert_eq!(parse_rfc3339("2026-10-08T11:52:50-03:00"), base);
+        assert_eq!(parse_rfc3339("2026-10-08T14:52:50.999999Z"), base);
+        assert_eq!(parse_rfc3339("2026-10-08T16:52:50.5+02:00"), base);
+        // A leap second rolls into the next day instead of being rejected.
+        assert_eq!(parse_rfc3339("1970-01-01T23:59:60Z"), Some(86_400));
+        // A day past the month's length rolls over (documented behaviour).
+        assert_eq!(parse_rfc3339("2026-02-30T00:00:00Z"), parse_rfc3339("2026-03-02T00:00:00Z"));
+    }
+
+    #[test]
+    fn parse_rejects_out_of_range_and_malformed_fields() {
+        for bad in [
+            "2026-00-08T14:52:50Z",
+            "2026-10-00T14:52:50Z",
+            "2026-10-32T14:52:50Z",
+            "2026-10-08T24:52:50Z",
+            "2026-10-08T14:60:50Z",
+            "2026-10-08T14:52:61Z",
+            "2026/10/08T14:52:50Z",
+            "2026-10-08X14:52:50Z",
+            "2026-10-08T14:52:50+02",
+            "2026-10-08T14:52:50+0200",
+            "2026-10-08T14:52:50+02x00",
+            "2026-10-08T14:52:50+24:00",
+            "2026-10-08T14:52:50+02:60",
+            "2026-10-08T14:52:50.12xZ",
+        ] {
+            assert_eq!(parse_rfc3339(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn civil_conversion_handles_before_the_epoch_and_extreme_deltas() {
+        assert_eq!(civil_from_unix(0), (1970, 1, 1));
+        assert_eq!(civil_from_unix(-1), (1969, 12, 31));
+        assert_eq!(civil_from_unix(-86_400), (1969, 12, 31));
+        assert_eq!(civil_from_unix(-86_401), (1969, 12, 30));
+        assert_eq!(format_date(0), "Jan 1, 1970");
+        assert_eq!(format_date(-1), "Dec 31, 1969");
+        // Saturating subtraction: extremes classify instead of overflowing.
+        assert_eq!(ago_kind(i64::MIN, i64::MAX), TimeAgo::Date(i64::MIN));
+        assert_eq!(ago_kind(i64::MAX, i64::MIN), TimeAgo::JustNow);
     }
 }

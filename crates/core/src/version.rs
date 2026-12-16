@@ -180,4 +180,53 @@ mod tests {
         assert!(!is_update(&v("0.3.0-rc.2"), &v("0.3.0")));
         assert!(is_stable(&v("1.0.0")) && !is_stable(&v("1.0.0-beta.1")));
     }
+
+    #[test]
+    fn parse_accepts_more_platform_spellings() {
+        assert_eq!(v("V1.2.3"), Version::new(1, 2, 3));
+        assert_eq!(v("v0.5"), Version::new(0, 5, 0));
+        // The two-part fallback keeps a pre-release or build suffix.
+        assert_eq!(v("0.5-rc.1").to_string(), "0.5.0-rc.1");
+        assert_eq!(v("0.5+build.7").to_string(), "0.5.0+build.7");
+        // Debian pre-release spelling without a package revision.
+        assert_eq!(v("0.2.0~rc.1").to_string(), "0.2.0-rc.1");
+        for bad in ["01.2.3", "1.02", "1.2.3.4", "v 1.2.3", "1..3", "-1.2.3"] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn package_versions_keep_real_pre_releases() {
+        let p = |s: &str| parse_package(s).map(|v| v.to_string());
+        assert_eq!(p("2:0.5").as_deref(), Some("0.5.0"));
+        // A numeric tail after a pre-release is the package revision; a word tail is not.
+        assert_eq!(p("0.5.0-rc.1-2").as_deref(), Some("0.5.0-rc.1"));
+        assert_eq!(p("0.5.0-beta").as_deref(), Some("0.5.0-beta"));
+        // Four numeric parts read as the leading X.Y.Z.
+        assert_eq!(p("1.2.3.4").as_deref(), Some("1.2.3"));
+        // The first full X.Y.Z inside text wins; a lone X.Y does not count.
+        assert_eq!(p("build 2026, version 1.2.3").as_deref(), Some("1.2.3"));
+        assert_eq!(p("no version 1.2 here"), None);
+        // A number too large for u64 is not a version, and its tail is not one either.
+        assert_eq!(p("99999999999999999999999.1.2"), None);
+    }
+
+    #[test]
+    fn pre_release_ordering_follows_semver_precedence() {
+        // The precedence chain from the semver specification.
+        let chain = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0"];
+        for pair in chain.windows(2) {
+            assert_eq!(compare(&v(pair[0]), &v(pair[1])), Ordering::Less, "{} < {}", pair[0], pair[1]);
+        }
+        // Numeric identifiers compare numerically, not lexically.
+        assert!(is_newer(&v("1.0.0-rc.10"), &v("1.0.0-rc.2")));
+        // Build metadata never breaks a tie, in either direction.
+        assert_eq!(compare(&v("1.0.0+aaa"), &v("1.0.0+bbb")), Ordering::Equal);
+        assert!(!is_newer(&v("1.0.0+aaa"), &v("1.0.0")));
+        assert!(!is_newer(&v("1.0.0"), &v("1.0.0+aaa")));
+        // The numeric-only-installed exception only covers the same numbers.
+        assert!(is_update(&v("0.3.1-rc.1"), &v("0.3.0")));
+        assert!(is_update(&v("0.3.0"), &v("0.3.0-rc.2")));
+        assert!(is_update(&v("0.3.0-rc.2"), &v("0.3.0-rc.1")));
+    }
 }
