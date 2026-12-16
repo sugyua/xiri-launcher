@@ -229,5 +229,4 @@ mod tests {
         assert!(is_update(&v("0.3.0"), &v("0.3.0-rc.2")));
         assert!(is_update(&v("0.3.0-rc.2"), &v("0.3.0-rc.1")));
     }
-
 }
