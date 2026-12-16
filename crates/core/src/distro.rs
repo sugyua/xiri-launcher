@@ -105,4 +105,50 @@ ID_LIKE=debian
         assert_eq!(native(UNKNOWN), None);
         assert_eq!(native(""), None);
     }
+
+    #[test]
+    fn parse_os_release_tolerates_the_shapes_real_files_take() {
+        // Spaces around the `=`, single quotes, a comment carrying an `=`, a line
+        // with no `=` at all and an unknown key: only ID and ID_LIKE survive,
+        // lower-cased.
+        let text = "  # a comment with = inside\nID = \"Fedora\" \nID_LIKE=  'RHEL   CentOS fedora' \nVERSION_ID=40\nBROKEN LINE\n";
+        assert_eq!(parse_os_release(text), OsRelease { id: "fedora".into(), id_like: vec!["rhel".into(), "centos".into(), "fedora".into()] });
+        // Tabs separate ID_LIKE entries just like spaces, and CRLF files parse.
+        assert_eq!(parse_os_release("ID=linuxmint\r\nID_LIKE=\"ubuntu\tdebian\"\r\n").id_like, vec!["ubuntu", "debian"]);
+        // A repeated key keeps the last value, and an empty ID_LIKE clears it.
+        assert_eq!(parse_os_release("ID=debian\nID=arch\nID_LIKE=debian\nID_LIKE=\n"), OsRelease { id: "arch".into(), id_like: vec![] });
+        // `=` inside a quoted value of another key doesn't confuse the parse.
+        assert_eq!(parse_os_release("PRETTY_NAME=\"a=b\"\nID=ubuntu\n").id, "ubuntu");
+    }
+
+    #[test]
+    fn every_known_family_maps_to_its_package_format() {
+        let by_id = |id: &str| native_package(&OsRelease { id: id.into(), id_like: vec![] });
+        for id in ["debian", "ubuntu"] {
+            assert_eq!(by_id(id), Some(PackageKind::Deb), "{id}");
+        }
+        for id in ["fedora", "rhel", "centos", "suse", "sles", "opensuse", "opensuse-leap", "opensuse-tumbleweed", "opensuse-microos"] {
+            assert_eq!(by_id(id), Some(PackageKind::Rpm), "{id}");
+        }
+        for id in ["arch", "manjaro", "endeavouros", "garuda", "cachyos", "artix"] {
+            assert_eq!(by_id(id), Some(PackageKind::ArchPkg), "{id}");
+        }
+        // Near misses are not families: they get AppImages, not a guessed format.
+        for id in ["", "nixos", "gentoo", "alpine", "void", "archlinux", "ubuntu22", "suse-leap"] {
+            assert_eq!(by_id(id), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn the_id_wins_over_id_like_and_the_first_known_like_wins() {
+        let os = |id: &str, like: &[&str]| OsRelease { id: id.into(), id_like: like.iter().map(|s| s.to_string()).collect() };
+        // The distro's own family decides, even if ID_LIKE names another one:
+        // an .rpm system must never be handed to apt.
+        assert_eq!(native_package(&os("fedora", &["debian"])), Some(PackageKind::Rpm));
+        assert_eq!(native_package(&os("arch", &["ubuntu", "debian"])), Some(PackageKind::ArchPkg));
+        // An unknown ID falls through to ID_LIKE, in order, skipping unknowns.
+        assert_eq!(native_package(&os("someos", &["unknown", "debian", "fedora"])), Some(PackageKind::Deb));
+        assert_eq!(native_package(&os("", &["arch"])), Some(PackageKind::ArchPkg));
+        assert_eq!(native_package(&os("someos", &[])), None);
+    }
 }
