@@ -592,10 +592,8 @@ mod tests {
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, state: &mut (u8, u32)| {
                 ui.horizontal(|ui| {
-                    let options = [
-                        (0, Cell { label: "All", tip: "all", count: Some((3, None)) }),
-                        (1, Cell { label: "Ready", tip: "ready", count: None }),
-                    ];
+                    let options =
+                        [(0, Cell { label: "All", tip: "all", count: Some((3, None)) }), (1, Cell { label: "Ready", tip: "ready", count: None })];
                     if cells(ui, &mut state.0, &options) {
                         state.1 += 1;
                     }
@@ -624,10 +622,7 @@ mod tests {
         let mut rtl = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, value: &mut u8| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let options = [
-                        (0, Cell { label: "All", tip: "all", count: None }),
-                        (1, Cell { label: "Ready", tip: "ready", count: None }),
-                    ];
+                    let options = [(0, Cell { label: "All", tip: "all", count: None }), (1, Cell { label: "Ready", tip: "ready", count: None })];
                     cells(ui, value, &options);
                 });
             },
@@ -645,10 +640,7 @@ mod tests {
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, value: &mut u8| {
                 ui.horizontal(|ui| {
-                    let options = [
-                        (0, Cell { label: "All", tip: "all", count: None }),
-                        (1, Cell { label: "Ready", tip: "ready", count: None }),
-                    ];
+                    let options = [(0, Cell { label: "All", tip: "all", count: None }), (1, Cell { label: "Ready", tip: "ready", count: None })];
                     cells_apart(ui, value, &options, 10.0);
                 });
             },
@@ -665,7 +657,9 @@ mod tests {
         // (enabled, clicks reported to the caller)
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, state: &mut (bool, u32)| {
-                ui.set_enabled(state.0);
+                if !state.0 {
+                    ui.disable();
+                }
                 if button(ui, "Install", Kind::Primary, 200.0).clicked() {
                     state.1 += 1;
                 }
