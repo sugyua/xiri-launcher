@@ -502,11 +502,16 @@ mod tests {
     #[test]
     fn folder_field_browses_from_the_default_then_the_choice_and_can_reset() {
         let mut h = Harness::builder().with_size(vec2(600.0, 300.0)).build_ui_state(
-            |ui, state: &mut (String, FakeHost)| {
-                let (folder, host) = state;
+            |ui, state: &mut (String, FakeHost, bool)| {
+                if !state.2 {
+                    // The field's buttons use the launcher's font families.
+                    theme::install_fonts(ui.ctx(), None);
+                    state.2 = true;
+                }
+                let (folder, host, _) = state;
                 LauncherUi::folder_field(ui, folder, Some("/default"), host);
             },
-            (String::new(), FakeHost { folder: Some("/picked".into()), ..Default::default() }),
+            (String::new(), FakeHost { folder: Some("/picked".into()), ..Default::default() }, false),
         );
         h.run_steps(2);
         h.get_by_label("Browse…").click();
