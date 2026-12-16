@@ -327,4 +327,103 @@ mod tests {
         assert!(options.prereleases);
         assert_eq!(options.install_locations, InstallLocations::default());
     }
+
+    #[test]
+    fn origin_and_source_labels_and_saved_names_are_stable() {
+        assert_eq!(Origin::ArtCraftApi.label(), "ArtCraft API");
+        assert_eq!(Origin::GitHub.label(), "GitHub");
+        assert_eq!(Source::Feed.label(), "ArtCraft");
+        assert_eq!(Source::GitHubApi.label(), "GitHub");
+        assert_eq!(Source::GitHubPages.label(), "GitHub (release pages)");
+        assert_eq!(Source::Cache.label(), "saved results");
+        // These names land in saved answers, so renaming a variant must fail here first.
+        for (origin, saved) in [(Origin::ArtCraftApi, "\"ArtCraftApi\""), (Origin::GitHub, "\"GitHub\"")] {
+            assert_eq!(serde_json::to_string(&origin).unwrap(), saved);
+            assert_eq!(serde_json::from_str::<Origin>(saved).unwrap(), origin);
+        }
+        for (source, saved) in
+            [(Source::Feed, "\"Feed\""), (Source::GitHubApi, "\"GitHubApi\""), (Source::GitHubPages, "\"GitHubPages\""), (Source::Cache, "\"Cache\"")]
+        {
+            assert_eq!(serde_json::to_string(&source).unwrap(), saved);
+            assert_eq!(serde_json::from_str::<Source>(saved).unwrap(), source);
+        }
+        assert!(serde_json::from_str::<Origin>("\"Mirror\"").is_err());
+        assert!(serde_json::from_str::<Source>("\"Mirror\"").is_err());
+        // The three "not a failure" job endings must stay distinct for the UI to tell apart.
+        assert_ne!(PAUSED, CANCELLED);
+        assert_ne!(PAUSED, INSTALL_CANCELLED);
+        assert_ne!(CANCELLED, INSTALL_CANCELLED);
+    }
+
+    #[test]
+    fn backend_options_default_empty_and_round_trip() {
+        let default = BackendOptions::default();
+        assert_eq!(default.install_locations, InstallLocations::default());
+        assert!(default.kinds.is_empty());
+        assert!(!default.prereleases);
+        assert_eq!(serde_json::from_str::<BackendOptions>("{}").unwrap(), default);
+        // Unknown fields from a newer build are ignored, not fatal.
+        assert_eq!(serde_json::from_str::<BackendOptions>(r#"{"future":true}"#).unwrap(), default);
+        let mut options = BackendOptions { kinds: vec![PackageKind::Msi, PackageKind::PortableZip], prereleases: true, ..Default::default() };
+        options.install_locations.root = Some("/Apps".into());
+        options.install_locations.per_app.insert("wordcraft".into(), "/W".into());
+        options.install_locations.per_app.insert("cadcraft".into(), "/C".into());
+        let saved = serde_json::to_string(&options).unwrap();
+        assert_eq!(serde_json::from_str::<BackendOptions>(&saved).unwrap(), options);
+        // Per-app folders serialize in app order (BTreeMap), whatever the insert order was.
+        assert!(saved.find("cadcraft").unwrap() < saved.find("wordcraft").unwrap(), "{saved}");
+    }
+
+    #[test]
+    fn install_locations_parse_partially_and_an_empty_override_still_wins() {
+        assert_eq!(serde_json::from_str::<InstallLocations>("{}").unwrap(), InstallLocations::default());
+        let root_only: InstallLocations = serde_json::from_str(r#"{"root":"/Apps"}"#).unwrap();
+        assert_eq!(root_only.folder("photocraft"), Some("/Apps"));
+        let app_only: InstallLocations = serde_json::from_str(r#"{"per_app":{"photocraft":"/P"}}"#).unwrap();
+        assert_eq!(app_only.folder("photocraft"), Some("/P"));
+        assert_eq!(app_only.folder("filmcraft"), None);
+        // An override that is present but empty is still the answer: folder() never falls through.
+        let mut locations = InstallLocations { root: Some("/Apps".into()), ..Default::default() };
+        locations.per_app.insert("photocraft".into(), String::new());
+        assert_eq!(locations.folder("photocraft"), Some(""));
+    }
+
+    #[test]
+    fn latest_release_variants_round_trip() {
+        for latest in [LatestRelease::None, LatestRelease::Failed("offline".into()), LatestRelease::Found(Release::default())] {
+            let saved = serde_json::to_string(&latest).unwrap();
+            assert_eq!(serde_json::from_str::<LatestRelease>(&saved).unwrap(), latest);
+        }
+        assert_eq!(serde_json::to_string(&LatestRelease::None).unwrap(), "\"None\"");
+        assert!(serde_json::from_str::<LatestRelease>("\"Unknown\"").is_err());
+    }
+
+    #[test]
+    fn backend_trait_defaults_serve_the_builtin_catalog() {
+        struct Fake;
+        impl Backend for Fake {
+            fn send(&mut self, _command: Command) {}
+            fn poll(&mut self) -> Vec<Event> {
+                Vec::new()
+            }
+            fn capabilities(&self) -> Capabilities {
+                Capabilities { manage_apps: false, reveal_label: "Show", self_update: false }
+            }
+            fn platform(&self) -> Option<Platform> {
+                None
+            }
+            fn now(&self) -> i64 {
+                0
+            }
+        }
+        let fake = Fake;
+        assert!(!fake.dynamic_catalog());
+        let catalog = fake.catalog();
+        assert_eq!(catalog.len(), crate::SUITE.len());
+        for (info, app) in catalog.iter().zip(crate::SUITE.iter()) {
+            assert_eq!(info.id, app.id);
+            assert_eq!(info.name, app.name);
+            assert_eq!(info.repo, app.repo);
+        }
+    }
 }
