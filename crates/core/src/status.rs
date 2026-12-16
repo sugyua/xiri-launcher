@@ -143,4 +143,83 @@ mod tests {
         assert_eq!(status(Some(&inst("garbage")), found(true)), AppStatus::Installed);
         assert!(AppStatus::UpdateAvailable.is_installed() && !AppStatus::Available.is_installed());
     }
+
+    #[test]
+    fn status_without_a_version_on_either_side_never_promises_up_to_date() {
+        let v5 = Version::new(0, 5, 0);
+        // Not installed and the lookup failed: nothing to offer, unlike `Checking`.
+        assert_eq!(status(None, Latest::Failed), AppStatus::Unavailable);
+        // Installed, but the latest release is unknown for three different reasons.
+        for latest in [Latest::Pending, Latest::Failed, Latest::NoRelease] {
+            assert_eq!(status(Some(&inst("0.4.0")), latest), AppStatus::Installed);
+        }
+        // A release was found but its version couldn't be read.
+        let unversioned = Latest::Found { version: None, has_asset: true };
+        assert_eq!(status(Some(&inst("0.4.0")), unversioned), AppStatus::Installed);
+        // Neither side has a version.
+        assert_eq!(status(Some(&inst("garbage")), unversioned), AppStatus::Installed);
+        // For an installed copy the asset list doesn't hide the verdict: a newer
+        // release with no asset for this platform is still an update, and the
+        // same version is still up to date.
+        let no_asset = Latest::Found { version: Some(&v5), has_asset: false };
+        assert_eq!(status(Some(&inst("0.4.0")), no_asset), AppStatus::UpdateAvailable);
+        assert_eq!(status(Some(&inst("0.5.0")), no_asset), AppStatus::UpToDate);
+    }
+
+    #[test]
+    fn only_the_launcher_managed_sources_can_be_updated_by_the_launcher() {
+        let cases = [
+            (InstallSource::Launcher, "Xiri Launcher", true),
+            (InstallSource::MacApp, "Applications folder", true),
+            (InstallSource::Msi, "Windows Installer", true),
+            (InstallSource::Deb, "Debian package", false),
+            (InstallSource::Rpm, "RPM package", false),
+            (InstallSource::Pacman, "Arch package", false),
+            (InstallSource::Flatpak, "Flatpak", false),
+            (InstallSource::AppImage, "AppImage", true),
+            (InstallSource::Binary, "System binary", false),
+        ];
+        let mut labels: Vec<&str> = cases.iter().map(|(_, label, _)| *label).collect();
+        for (source, label, can_update) in cases {
+            assert_eq!(source.label(), label, "{source:?}");
+            assert_eq!(source.launcher_can_update(), can_update, "{source:?}");
+        }
+        labels.sort_unstable();
+        labels.dedup();
+        assert_eq!(labels.len(), cases.len(), "every source needs its own label");
+    }
+
+    #[test]
+    fn is_installed_only_for_the_three_installed_statuses() {
+        for status in [AppStatus::UpToDate, AppStatus::UpdateAvailable, AppStatus::Installed] {
+            assert!(status.is_installed(), "{status:?}");
+        }
+        for status in [AppStatus::Checking, AppStatus::Available, AppStatus::Unavailable, AppStatus::NoRelease] {
+            assert!(!status.is_installed(), "{status:?}");
+        }
+    }
+
+    #[test]
+    fn installed_record_round_trips_and_old_records_without_package_still_load() {
+        let record = Installed {
+            version: version::parse("0.5.0"),
+            source: InstallSource::Pacman,
+            location: "/usr/bin/app".into(),
+            package: Some("app-bin".into()),
+        };
+        let json = serde_json::to_string(&record).unwrap();
+        assert_eq!(serde_json::from_str::<Installed>(&json).unwrap(), record);
+        // Records written before `package` existed load with it empty.
+        let old: Installed = serde_json::from_str(r#"{"version":"0.5.0","source":"Deb","location":"/usr/bin/app"}"#).unwrap();
+        assert_eq!(old.source, InstallSource::Deb);
+        assert_eq!(old.version, version::parse("0.5.0"));
+        assert_eq!(old.package, None);
+        // An unreadable version is stored as null, not dropped.
+        let unversioned: Installed =
+            serde_json::from_str(r#"{"version":null,"source":"Binary","location":"/opt/app","package":null}"#).unwrap();
+        assert_eq!(unversioned.version, None);
+        assert_eq!(unversioned.package, None);
+        // A source this build doesn't know is an error, not a guess.
+        assert!(serde_json::from_str::<Installed>(r#"{"version":null,"source":"Snap","location":"/snap/app"}"#).is_err());
+    }
 }
