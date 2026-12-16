@@ -113,7 +113,7 @@ pub fn download_url_under_mirror(url: &str, base: &str) -> bool {
 
 /// `<tag>/<name>`: exactly two non-empty segments, no traversal, no re-interpretable separators.
 fn download_suffix_ok(rest: &str) -> bool {
-    if rest.contains(['?', '#', '\\']) || contains_encoded_separator(rest) {
+    if rest.contains(['?', '#', '\\']) || contains_encoded_separator(rest) || contains_traversal(rest) {
         return false;
     }
     let mut parts = rest.split('/');
@@ -121,9 +121,13 @@ fn download_suffix_ok(rest: &str) -> bool {
     !tag.is_empty() && tag != "." && tag != ".." && tag.len() <= 64 && !tag.contains('\\') && valid_file_name(name)
 }
 
-/// Any `.` or `..` path segment that could climb out of the repository.
+/// Any `.` or `..` path segment that could climb out of the repository, including the
+/// percent-encoded spellings (`%2e`, `.%2e`, `%2e.`, `%2e%2e`) a client may decode first.
 fn contains_traversal(rest: &str) -> bool {
-    rest.split('/').any(|seg| seg == "." || seg == "..")
+    rest.split('/').any(|seg| {
+        let decoded = seg.to_ascii_lowercase().replace("%2e", ".");
+        decoded == "." || decoded == ".."
+    })
 }
 
 /// Percent-encoded slash or backslash (`%2f`, `%5c`): a client could decode these back into
@@ -170,7 +174,11 @@ fn release_from_value(v: &serde_json::Value, repo: &str) -> Result<Release, Stri
     let releases = format!("https://github.com/{repo}/releases");
     let html_url = v["html_url"]
         .as_str()
-        .filter(|u| u.strip_prefix(&releases).is_some_and(|rest| rest.starts_with('/') && !rest.contains(['?', '#', '\\'])))
+        .filter(|u| {
+            u.strip_prefix(&releases).is_some_and(|rest| {
+                rest.starts_with('/') && !rest.contains(['?', '#', '\\']) && !contains_traversal(rest) && !contains_encoded_separator(rest)
+            })
+        })
         .map_or_else(|| releases.clone(), str::to_string);
     let prefix = download_prefix(repo);
     let assets = v["assets"]
@@ -377,5 +385,183 @@ mod tests {
             assert!(!valid_file_name(bad), "{bad:?}");
         }
         assert!(valid_file_name("photocraft-0.5.0-linux-x86_64.AppImage"));
+    }
+
+    #[test]
+    fn labels_sums_and_the_sums_asset() {
+        let mut r = Release { tag: "nightly".into(), ..Default::default() };
+        assert_eq!(r.version_label(), "nightly");
+        r.version = Some(Version::new(1, 2, 3));
+        assert_eq!(r.version_label(), "1.2.3");
+        assert!(r.sums_asset().is_none());
+        r.assets = vec![
+            Asset { name: "a.zip".into(), sha256: Some("kept".into()), ..Default::default() },
+            Asset { name: "b.zip".into(), ..Default::default() },
+            Asset { name: "SHA256SUMS.txt".into(), ..Default::default() },
+            Asset { name: "sha256sums.txt".into(), ..Default::default() },
+        ];
+        let sums = vec![
+            ("first".to_string(), "b.zip".to_string()),
+            ("second".to_string(), "b.zip".to_string()),
+            ("other".to_string(), "a.zip".to_string()),
+            ("case".to_string(), "B.ZIP".to_string()),
+        ];
+        r.apply_sums(&sums);
+        assert_eq!(r.assets[0].sha256.as_deref(), Some("kept"));
+        assert_eq!(r.assets[1].sha256.as_deref(), Some("first"));
+        assert_eq!(r.sums_asset().unwrap().name, "SHA256SUMS.txt");
+        r.apply_sums(&[("late".to_string(), "b.zip".to_string())]);
+        assert_eq!(r.assets[1].sha256.as_deref(), Some("first"));
+    }
+
+    #[test]
+    fn safe_web_link_limits_and_metacharacters() {
+        let base = "https://example.com/";
+        let exact = format!("{base}{}", "a".repeat(2000 - base.len()));
+        assert_eq!(exact.len(), 2000);
+        assert!(safe_web_link(&exact));
+        assert!(!safe_web_link(&format!("{exact}a")));
+        assert!(safe_web_link("https://example.com/a-b_c.d~e,f:g@h=i+j"));
+        for bad in ["HTTPS://example.com/", "https://example.com\\@evil.example/", "https://exa mple.com/", "https://example.com/\u{7f}"] {
+            assert!(!safe_web_link(bad), "{bad:?}");
+        }
+        for c in ['|', '&', ';', '<', '>', '(', ')', '$', '`', '"', '\'', '^', '!', '*', '%', '{', '}', '[', ']'] {
+            assert!(is_shell_meta(c), "{c:?}");
+            assert!(!safe_web_link(&format!("https://example.com/a{c}b")), "{c:?}");
+        }
+        for c in ['-', '_', '.', '~', ',', ':', '@', '=', '+', '/', '?', '#'] {
+            assert!(!is_shell_meta(c), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn mirror_and_encoded_traversal_stay_confined() {
+        let base = "https://mirror.example/releases/";
+        for ok in ["v1/x.zip", "v1/sub/x.zip", "v1/..hidden", "v1/a..b", "v1/.hidden/x.zip"] {
+            assert!(download_url_under_mirror(&format!("{base}{ok}"), base), "{ok}");
+        }
+        for bad in [
+            "",
+            "../x.zip",
+            "v1/../x.zip",
+            "v1/./x.zip",
+            "%2e%2e/x.zip",
+            "v1/%2E%2E/x.zip",
+            "v1/.%2e/x.zip",
+            "v1/%2e./x.zip",
+            "v1/x.zip?y=1",
+            "v1/x.zip#y",
+            "v1\\x.zip",
+            "v1%2fx.zip",
+            "v1%5cx.zip",
+        ] {
+            assert!(!download_url_under_mirror(&format!("{base}{bad}"), base), "{bad:?}");
+        }
+        assert!(!download_url_under_mirror("https://other.example/releases/v1/x.zip", base));
+        let prefix = download_prefix(REPO);
+        for bad in ["%2e%2e/x.zip", "v1/%2e%2e", ".%2e/x.zip", "v1/.%2e", "%2e/x.zip"] {
+            assert!(!download_url_under(&format!("{prefix}{bad}"), &prefix), "{bad:?}");
+        }
+        assert!(download_url_under(&format!("{prefix}v1/a..b.zip"), &prefix));
+    }
+
+    #[test]
+    fn parse_fallbacks_truncation_and_html_url_confinement() {
+        assert_eq!(parse_github_release(r#"{"message":"API rate limit exceeded"}"#, REPO).unwrap_err(), "GitHub says: API rate limit exceeded");
+        for json in [r#"{}"#, r#"{"tag_name":""}"#, &format!(r#"{{"tag_name":"{}"}}"#, "v".repeat(65))] {
+            assert_eq!(parse_github_release(json, REPO).unwrap_err(), "no release found", "{json}");
+        }
+        let r = parse_github_release(r#"{"tag_name":"v1.0.0","name":"","published_at":"not-a-date"}"#, REPO).unwrap();
+        assert_eq!(r.name, "v1.0.0");
+        assert_eq!(r.published_at, None);
+        assert!(!r.prerelease && r.assets.is_empty() && r.notes.is_empty());
+        assert_eq!(r.html_url, "https://github.com/storytold/photocraft/releases");
+        // A name cut inside a multi-byte character backs up to the boundary.
+        let name = format!("{}é", "a".repeat(119));
+        let r = parse_github_release(&format!(r#"{{"tag_name":"v1","name":"{name}"}}"#), REPO).unwrap();
+        assert_eq!(r.name, format!("{}…", "a".repeat(119)));
+        let body = "b".repeat(70_000);
+        let r = parse_github_release(&format!(r#"{{"tag_name":"v1","body":"{body}"}}"#), REPO).unwrap();
+        assert_eq!(r.notes.chars().count(), MAX_NOTES + 1);
+        assert!(r.notes.ends_with('…'));
+        for html in [
+            "https://evil.example/storytold/photocraft/releases/tag/v1",
+            "https://github.com/storytold/photocraft/releases/tag/v1?x=1",
+            "https://github.com/storytold/photocraft/releases/../../evil",
+            "https://github.com/storytold/photocraft/releases/%2e%2e/%2e%2e/evil",
+            "https://github.com/storytold/photocraft/releases/tag%2fv1",
+            "https://github.com/storytold/photocraft/releases",
+        ] {
+            let json = format!(r#"{{"tag_name":"v1","html_url":"{html}"}}"#);
+            assert_eq!(parse_github_release(&json, REPO).unwrap().html_url, "https://github.com/storytold/photocraft/releases", "{html}");
+        }
+        let json = r#"{"tag_name":"v1","html_url":"https://github.com/storytold/photocraft/releases/tag/v1"}"#;
+        assert_eq!(parse_github_release(json, REPO).unwrap().html_url, "https://github.com/storytold/photocraft/releases/tag/v1");
+    }
+
+    #[test]
+    fn asset_fields_are_filtered_one_by_one() {
+        let url = "https://github.com/storytold/photocraft/releases/download/v1/a.zip";
+        let upper = HASH.to_ascii_uppercase();
+        let json = format!(
+            r#"{{"tag_name":"v1","assets":[
+                {{"name":"a.zip","browser_download_url":"{url}","digest":"sha256:{upper}"}},
+                {{"name":"b.zip","size":-1,"browser_download_url":"https://github.com/storytold/photocraft/releases/download/v1/b.zip","digest":"md5:{HASH}"}},
+                {{"name":"../c.zip","browser_download_url":"https://github.com/storytold/photocraft/releases/download/v1/c.zip"}},
+                {{"name":"d.zip","browser_download_url":"https://github.com/storytold/photocraft/releases/download/v1/d.zip","digest":"sha256:short"}}]}}"#
+        );
+        let r = parse_github_release(&json, REPO).unwrap();
+        assert_eq!(r.assets.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["a.zip", "b.zip", "d.zip"]);
+        assert_eq!(r.assets[0].sha256.as_deref(), Some(HASH));
+        assert_eq!(r.assets[0].size, 0);
+        assert_eq!(r.assets[1].size, 0);
+        assert_eq!(r.assets[1].sha256, None);
+        assert_eq!(r.assets[2].sha256, None);
+    }
+
+    #[test]
+    fn sums_names_and_redirect_edges() {
+        let upper = HASH.to_ascii_uppercase();
+        let text = format!("  {upper}\tspaced name.zip\r\n{HASH}  .hidden\n{}  short.zip\n{}  nonhex.zip\n\n", &HASH[..63], "g".repeat(64));
+        assert_eq!(parse_sha256sums(&text), [(HASH.to_string(), "spaced name.zip".to_string())]);
+        assert_eq!(tag_from_redirect("https://github.com/storytold/photocraft/releases/tag/v1.0+build-2", REPO).as_deref(), Some("v1.0+build-2"));
+        let tag64 = "v".repeat(64);
+        let url64 = format!("https://github.com/storytold/photocraft/releases/tag/{tag64}");
+        assert_eq!(tag_from_redirect(&url64, REPO).as_deref(), Some(tag64.as_str()));
+        for bad in ["", "v1/extra", "v1?x=1", "v1%2fextra", "vé", &"v".repeat(65)] {
+            assert_eq!(tag_from_redirect(&format!("https://github.com/storytold/photocraft/releases/tag/{bad}"), REPO), None, "{bad:?}");
+        }
+        assert!(valid_file_name(&"a".repeat(200)));
+        assert!(!valid_file_name(&"a".repeat(201)));
+        assert!(valid_file_name("a."));
+        assert!(valid_file_name("a b.zip"));
+        for c in ['/', '\\', ':', '<', '>', '"', '|', '?', '*', '\u{1f}'] {
+            assert!(!valid_file_name(&format!("a{c}b")), "{c:?}");
+        }
+        let r = release_from_sums(REPO, "v2.0.0-rc.1", &[]);
+        assert_eq!(r.assets.len(), 1);
+        assert_eq!(r.assets[0].name, "SHA256SUMS.txt");
+        assert_eq!(r.name, "v2.0.0-rc.1");
+        assert_eq!(r.published_at, None);
+        assert!(!r.prerelease);
+        assert_eq!(r.html_url, "https://github.com/storytold/photocraft/releases/tag/v2.0.0-rc.1");
+    }
+
+    #[test]
+    fn list_edges_drafts_ties_and_unversioned() {
+        assert_eq!(parse_github_release_list("{}", REPO, false).unwrap_err(), "unexpected answer from GitHub");
+        assert!(parse_github_release_list("<html>", REPO, false).is_err());
+        let json = r#"[
+            {"tag_name":"nightly","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"v1.0.0","name":"first","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"v1.0.0","name":"second","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"v0.9.0","prerelease":false,"draft":false,"assets":[]}]"#;
+        assert_eq!(parse_github_release_list(json, REPO, false).unwrap().unwrap().name, "first");
+        let json = r#"[
+            {"tag_name":"v0.9.0","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"v2.0.0","prerelease":true,"draft":true,"assets":[]},
+            {"tag_name":"v1.5.0","prerelease":true,"draft":false,"assets":[]}]"#;
+        assert_eq!(parse_github_release_list(json, REPO, false).unwrap().unwrap().tag, "v0.9.0");
+        assert_eq!(parse_github_release_list(json, REPO, true).unwrap().unwrap().tag, "v1.5.0");
     }
 }

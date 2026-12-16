@@ -480,4 +480,63 @@ mod tests {
             assert!(!d.headline.is_empty() && !d.features.is_empty() && d.paragraphs().next().is_some(), "{}", d.id);
         }
     }
+
+    #[test]
+    fn by_id_is_exact_and_paragraphs_are_trimmed() {
+        assert_eq!(AppDetails::by_id("photocraft").unwrap().id, "photocraft");
+        for id in ["", "PhotoCraft", "photocraft ", " photocraft", "photo", "photocraft2", "destinia"] {
+            assert!(AppDetails::by_id(id).is_none(), "{id:?}");
+        }
+        let photo: Vec<_> = AppDetails::by_id("photocraft").unwrap().paragraphs().collect();
+        assert_eq!(photo.len(), 2);
+        assert!(photo[0].starts_with("Layers, masks"));
+        assert!(photo[1].starts_with("PhotoCraft keeps"));
+        let custom =
+            AppDetails { id: "custom", headline: "H.", about: "  One. \n\n\n Two.\n\n   \nThree. ", features: &[], shots: &[], platforms: "" };
+        assert_eq!(custom.paragraphs().collect::<Vec<_>>(), ["One.", "Two.", "Three."]);
+        let empty = AppDetails { about: " \n\n ", ..custom };
+        assert_eq!(empty.paragraphs().count(), 0);
+    }
+
+    #[test]
+    fn constants_platforms_and_page_shape_are_pinned() {
+        assert_eq!(SCREENSHOTS_BASE, "https://raw.githubusercontent.com/storytold/craft-launcher-assets");
+        assert_eq!(SCREENSHOTS_REV, "v1");
+        assert_eq!(MAX_SCREENSHOT_BYTES, 2_097_152);
+        let bsd: Vec<_> = DETAILS.iter().filter(|d| d.platforms == "macOS, Windows, Linux, BSD, web").map(|d| d.id).collect();
+        assert_eq!(bsd, ["wordcraft", "deckcraft", "gridcraft"]);
+        assert_eq!(DETAILS.iter().filter(|d| d.platforms == PLATFORMS).count(), 10);
+        assert_eq!(DETAILS.iter().map(|d| d.shots.len()).sum::<usize>(), 39);
+        assert!(AppDetails::by_id("pdfcraft").unwrap().shots.is_empty());
+        assert!(AppDetails::by_id("figcraft").unwrap().shots.is_empty());
+        assert_eq!(AppDetails::by_id("designcraft").unwrap().shots.len(), 1);
+        for d in &DETAILS {
+            assert!(d.headline.ends_with('.') && d.headline.trim() == d.headline, "{}", d.id);
+            let mut titles: Vec<_> = d.features.iter().map(|f| f.title).collect();
+            for f in d.features {
+                assert!(!f.title.is_empty() && !f.text.is_empty(), "{} {:?}", d.id, f.title);
+                assert_eq!(f.title.trim(), f.title, "{}", d.id);
+                assert_eq!(f.text.trim(), f.text, "{}", d.id);
+            }
+            titles.sort_unstable();
+            titles.dedup();
+            assert_eq!(titles.len(), d.features.len(), "{}", d.id);
+            let mut keys: Vec<_> = d.shots.iter().map(|s| s.key).collect();
+            for s in d.shots {
+                assert!(!s.caption.is_empty() && s.caption.trim() == s.caption, "{} {}", d.id, s.key);
+            }
+            keys.sort_unstable();
+            keys.dedup();
+            assert_eq!(keys.len(), d.shots.len(), "{}", d.id);
+        }
+    }
+
+    #[test]
+    fn jpeg_magic_is_exactly_the_first_three_bytes() {
+        assert!(looks_like_jpeg(&[0xFF, 0xD8, 0xFF]));
+        assert!(looks_like_jpeg(&[0xFF, 0xD8, 0xFF, 0x00]));
+        for bad in [&[0xFF, 0xD8, 0xFE][..], &[0xFF, 0xD9, 0xFF][..], &[0x00, 0xD8, 0xFF][..], &[0xFF][..]] {
+            assert!(!looks_like_jpeg(bad), "{bad:?}");
+        }
+    }
 }
