@@ -182,7 +182,7 @@ impl Source {
             Self::Feed => "ArtCraft",
             Self::GitHubApi => "GitHub",
             Self::GitHubPages => "GitHub (release pages)",
-            Self::Cache => "saved results",
+            Self::Cache => "cached results",
         }
     }
 }
