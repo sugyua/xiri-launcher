@@ -491,14 +491,8 @@ mod tests {
         assert_eq!(photo.len(), 2);
         assert!(photo[0].starts_with("Layers, masks"));
         assert!(photo[1].starts_with("PhotoCraft keeps"));
-        let custom = AppDetails {
-            id: "custom",
-            headline: "H.",
-            about: "  One. \n\n\n Two.\n\n   \nThree. ",
-            features: &[],
-            shots: &[],
-            platforms: "",
-        };
+        let custom =
+            AppDetails { id: "custom", headline: "H.", about: "  One. \n\n\n Two.\n\n   \nThree. ", features: &[], shots: &[], platforms: "" };
         assert_eq!(custom.paragraphs().collect::<Vec<_>>(), ["One.", "Two.", "Three."]);
         let empty = AppDetails { about: " \n\n ", ..custom };
         assert_eq!(empty.paragraphs().count(), 0);
