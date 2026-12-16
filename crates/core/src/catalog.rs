@@ -246,8 +246,19 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "photocraft", "vectorcraft", "filmcraft", "lightcraft", "pdfcraft", "effectcraft", "designcraft", "figcraft", "wordcraft",
-                "soundcraft", "deckcraft", "cadcraft", "gridcraft"
+                "photocraft",
+                "vectorcraft",
+                "filmcraft",
+                "lightcraft",
+                "pdfcraft",
+                "effectcraft",
+                "designcraft",
+                "figcraft",
+                "wordcraft",
+                "soundcraft",
+                "deckcraft",
+                "cadcraft",
+                "gridcraft"
             ]
         );
     }
