@@ -295,3 +295,240 @@ impl LauncherUi {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use xiri_launcher_core::feed::Notice;
+    use xiri_launcher_core::protocol::{Backend, Capabilities, Event};
+
+    use super::*;
+    use crate::settings::Settings;
+
+    #[derive(Default)]
+    struct FakeHost {
+        program: Option<String>,
+        folder: Option<String>,
+        folder_initial: Vec<Option<String>>,
+    }
+    impl Host for FakeHost {
+        fn pick_program(&mut self) -> Option<String> {
+            self.program.clone()
+        }
+        fn pick_folder(&mut self, initial: Option<&str>) -> Option<String> {
+            self.folder_initial.push(initial.map(str::to_string));
+            self.folder.clone()
+        }
+    }
+
+    struct FakeBackend(Rc<RefCell<Vec<Command>>>);
+    impl Backend for FakeBackend {
+        fn send(&mut self, command: Command) {
+            self.0.borrow_mut().push(command);
+        }
+        fn poll(&mut self) -> Vec<Event> {
+            Vec::new()
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities { manage_apps: true, reveal_label: "Show", self_update: false }
+        }
+        fn platform(&self) -> Option<xiri_launcher_core::Platform> {
+            None
+        }
+        fn now(&self) -> i64 {
+            0
+        }
+    }
+
+    type State = (Option<LauncherUi>, FakeHost);
+
+    fn harness(sent: Rc<RefCell<Vec<Command>>>) -> Harness<'static, State> {
+        Harness::builder().with_size(vec2(900.0, 700.0)).build_ui_state(
+            move |ui, state: &mut State| {
+                if state.0.is_none() {
+                    let settings = Settings { language: "en".into(), notify: false, ..Default::default() };
+                    state.0 = Some(LauncherUi::new(ui.ctx(), Box::new(FakeBackend(sent.clone())), settings));
+                }
+                let (launcher, host) = state;
+                launcher.as_mut().unwrap().dialogs(ui.ctx(), host);
+            },
+            (None, FakeHost::default()),
+        )
+    }
+
+    fn launcher<'a>(h: &'a mut Harness<'_, State>) -> &'a mut LauncherUi {
+        h.state_mut().0.as_mut().unwrap()
+    }
+
+    #[test]
+    fn dialogs_for_a_missing_app_close_without_sending_anything() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = harness(sent.clone());
+        h.run_steps(2);
+        for dialog in [
+            Dialog::Notes("no-such-app".into()),
+            Dialog::ConfirmUninstall("no-such-app".into()),
+            Dialog::Replace { app: "no-such-app".into(), path: "/tmp/x".into() },
+            Dialog::Install { app: "no-such-app".into(), folder: String::new() },
+        ] {
+            launcher(&mut h).dialog = Some(dialog);
+            h.run_steps(2);
+            assert!(launcher(&mut h).dialog.is_none(), "a dialog whose app is gone closes itself");
+        }
+        assert!(sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn associate_waits_for_a_program_then_sends_it() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = harness(sent.clone());
+        h.run_steps(2);
+        launcher(&mut h).dialog = Some(Dialog::Associate("some-app".into()));
+        h.run_steps(2);
+        h.get_by_label_contains("Select an EXE or PowerShell program");
+        // Cancelling the picker keeps the dialog open and sends nothing.
+        h.get_by_label("Choose program…").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_some());
+        assert!(sent.borrow().is_empty());
+
+        h.state_mut().1.program = Some("/opt/prog.exe".into());
+        h.get_by_label("Choose program…").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_none());
+        assert_eq!(*sent.borrow(), vec![Command::Associate { app: "some-app".into(), path: "/opt/prog.exe".into() }]);
+    }
+
+    fn notice(id: &str, link: Option<&str>) -> Notice {
+        Notice { id: id.into(), title: format!("Title {id}"), body: format!("Body {id}"), link: link.map(str::to_string), created_at: None }
+    }
+
+    #[test]
+    fn alert_popup_shows_the_first_undismissed_and_ok_dismisses_only_it() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = harness(sent);
+        h.run_steps(2);
+        launcher(&mut h).alerts = vec![notice("a", None), notice("b", Some("https://example.com/b")), notice("c", None)];
+        launcher(&mut h).settings.dismissed_notices.insert("a".into());
+        h.run_steps(2);
+        h.get_by_label("Title b");
+        assert!(h.query_by_label("Title a").is_none(), "already dismissed");
+        assert!(h.query_by_label("Title c").is_none(), "one at a time");
+        h.get_by_label("Open link");
+
+        h.get_by_label("OK").click();
+        h.run_steps(2);
+        let dismissed = &launcher(&mut h).settings.dismissed_notices;
+        assert!(dismissed.contains("b") && !dismissed.contains("c"), "only the shown alert is acknowledged: {dismissed:?}");
+        h.get_by_label("Title c");
+        assert!(h.query_by_label("Open link").is_none(), "no link, no button");
+    }
+
+    #[test]
+    fn uninstall_cancel_sends_nothing_and_confirm_sends_uninstall() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = harness(sent.clone());
+        h.run_steps(2);
+        let (id, name) = {
+            let e = &launcher(&mut h).entries[0];
+            (e.app.id.clone(), e.app.name.clone())
+        };
+        launcher(&mut h).dialog = Some(Dialog::ConfirmUninstall(id.clone()));
+        h.run_steps(2);
+        h.get_by_label_contains(&format!("Uninstall {name}?"));
+        h.get_by_label("Cancel").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_none());
+        assert!(sent.borrow().is_empty());
+
+        launcher(&mut h).dialog = Some(Dialog::ConfirmUninstall(id.clone()));
+        h.run_steps(2);
+        h.get_by_label("Uninstall").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_none());
+        assert_eq!(*sent.borrow(), vec![Command::Uninstall { app: id.clone() }]);
+
+        // With a dynamic catalog the same prompt only removes the library entry.
+        launcher(&mut h).dynamic_catalog = true;
+        launcher(&mut h).dialog = Some(Dialog::ConfirmUninstall(id));
+        h.run_steps(2);
+        h.get_by_label_contains("removed from the library");
+        h.get_by_label("Remove from library");
+        h.get_by_label("Cancel").click();
+        h.run_steps(2);
+        assert_eq!(sent.borrow().len(), 1, "cancelling sends nothing more");
+    }
+
+    #[test]
+    fn replace_and_install_dialogs_send_their_commands() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = harness(sent.clone());
+        h.run_steps(2);
+        let id = launcher(&mut h).entries[0].app.id.clone();
+
+        launcher(&mut h).dialog = Some(Dialog::Replace { app: id.clone(), path: "/opt/there".into() });
+        h.run_steps(2);
+        h.get_by_label_contains("/opt/there already exists");
+        h.get_by_label("Cancel").click();
+        h.run_steps(2);
+        assert!(sent.borrow().is_empty());
+        launcher(&mut h).dialog = Some(Dialog::Replace { app: id.clone(), path: "/opt/there".into() });
+        h.run_steps(2);
+        h.get_by_label("Replace").click();
+        h.run_steps(2);
+        assert_eq!(*sent.borrow(), vec![Command::Replace { app: id.clone() }]);
+
+        // A chosen folder is remembered per app before Install is sent.
+        launcher(&mut h).dialog = Some(Dialog::Install { app: id.clone(), folder: "/custom".into() });
+        h.run_steps(2);
+        h.get_by_label("Install").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_none());
+        assert_eq!(launcher(&mut h).settings.install_locations.per_app.get(&id).map(String::as_str), Some("/custom"));
+        assert_eq!(sent.borrow().last(), Some(&Command::Install { app: id.clone() }));
+
+        // An empty folder clears the per-app override again.
+        launcher(&mut h).dialog = Some(Dialog::Install { app: id.clone(), folder: String::new() });
+        h.run_steps(2);
+        h.get_by_label("Install").click();
+        h.run_steps(2);
+        assert!(!launcher(&mut h).settings.install_locations.per_app.contains_key(&id));
+    }
+
+    #[test]
+    fn folder_field_browses_from_the_default_then_the_choice_and_can_reset() {
+        let mut h = Harness::builder().with_size(vec2(600.0, 300.0)).build_ui_state(
+            |ui, state: &mut (String, FakeHost, bool)| {
+                if !state.2 {
+                    // The field's buttons use the launcher's font families.
+                    theme::install_fonts(ui.ctx(), None);
+                    state.2 = true;
+                    return; // set_fonts applies from the next frame
+                }
+                let (folder, host, _) = state;
+                LauncherUi::folder_field(ui, folder, Some("/default"), host);
+            },
+            (String::new(), FakeHost { folder: Some("/picked".into()), ..Default::default() }, false),
+        );
+        h.run_steps(2);
+        h.get_by_label("Browse…").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1.folder_initial, vec![Some("/default".to_string())], "empty field browses from the default");
+        assert_eq!(h.state().0, "/picked");
+
+        // Cancelling the picker keeps the current choice.
+        h.state_mut().1.folder = None;
+        h.get_by_label("Browse…").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1.folder_initial.last(), Some(&Some("/picked".to_string())), "then from the choice");
+        assert_eq!(h.state().0, "/picked");
+
+        h.get_by_label("Use default").click();
+        h.run_steps(2);
+        assert_eq!(h.state().0, "");
+    }
+}
