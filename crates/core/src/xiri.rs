@@ -115,8 +115,18 @@ pub fn valid_entry_path(path: &str) -> bool {
             && !part.chars().any(|c| c.is_control() || "<>\"|?*".contains(c))
             && !matches!(
                 stem.as_str(),
-                "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "COM\u{b9}" | "COM\u{b2}" | "COM\u{b3}" | "LPT\u{b9}" | "LPT\u{b2}"
-                | "LPT\u{b3}"
+                "CON"
+                    | "PRN"
+                    | "AUX"
+                    | "NUL"
+                    | "CONIN$"
+                    | "CONOUT$"
+                    | "COM\u{b9}"
+                    | "COM\u{b2}"
+                    | "COM\u{b3}"
+                    | "LPT\u{b9}"
+                    | "LPT\u{b2}"
+                    | "LPT\u{b3}"
             )
             && !(stem.len() == 4
                 && (stem.starts_with("COM") || stem.starts_with("LPT"))
@@ -461,11 +471,9 @@ mod tests {
         let mut padded = br#"{"schema_version":1}"#.to_vec();
         padded.resize(65_536, b' ');
         assert!(parse_manifest(&padded).is_ok());
-        for bad in [
-            br#"{"schema_version":"1"}"#.as_slice(),
-            br#"{"schema_version":1.0}"#.as_slice(),
-            br#"{"schema_version":1,"visible":null}"#.as_slice(),
-        ] {
+        for bad in
+            [br#"{"schema_version":"1"}"#.as_slice(), br#"{"schema_version":1.0}"#.as_slice(), br#"{"schema_version":1,"visible":null}"#.as_slice()]
+        {
             assert!(parse_manifest(bad).is_err());
         }
         // Like the icon, the asset name is fetched as written: ".ZIP" is not ".zip".
