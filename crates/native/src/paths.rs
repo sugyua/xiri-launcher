@@ -54,7 +54,7 @@ impl Paths {
     }
 
     pub fn manifest(&self) -> PathBuf {
-        self.data.join("installed-mutacao.json")
+        self.data.join("installed.json")
     }
 
     /// The launcher's own log files (`xiri-launcher.log` and the previous runs').
@@ -168,15 +168,7 @@ mod tests {
     fn screenshot_path_is_scoped_by_revision_app_and_key() {
         let paths = Paths::under(std::path::Path::new("raiz"));
         let shot = paths.screenshot("destinia", "capa-1");
-        assert_eq!(
-            shot,
-            paths
-                .cache
-                .join("screenshots")
-                .join(xiri_launcher_core::details::SCREENSHOTS_REV)
-                .join("destinia")
-                .join("capa-1.jpg")
-        );
+        assert_eq!(shot, paths.cache.join("screenshots").join(xiri_launcher_core::details::SCREENSHOTS_REV).join("destinia").join("capa-1.jpg"));
         // A different app or picture never collides with this one.
         assert_ne!(shot, paths.screenshot("outro-app", "capa-1"));
         assert_ne!(shot, paths.screenshot("destinia", "capa-2"));
