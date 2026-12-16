@@ -95,3 +95,54 @@ pub fn msg(s: &str) -> String {
     *last = Some((lang.code(), s.to_string(), out.clone()));
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{fmt, has, message, tr, tr_ctx, tr_id, trn};
+    use crate::i18n::Lang;
+
+    #[test]
+    fn fmt_fills_every_occurrence_and_leaves_unknown_placeholders() {
+        assert_eq!(fmt("{name} and {name}", &[("name", "Xiri")]), "Xiri and Xiri");
+        assert_eq!(fmt("{a} {missing}", &[("a", "1")]), "1 {missing}");
+        assert_eq!(fmt("no placeholders", &[]), "no placeholders");
+        assert_eq!(fmt("", &[("a", "1")]), "");
+        // A placeholder without its closing brace is plain text, not a fill.
+        assert_eq!(fmt("{a", &[("a", "1")]), "{a");
+    }
+
+    #[test]
+    fn fmt_applies_arguments_in_order() {
+        // A value that itself spells a later placeholder is filled by that later argument...
+        assert_eq!(fmt("{a}", &[("a", "{b}"), ("b", "done")]), "done");
+        // ...but not by an earlier one, which has already had its pass.
+        assert_eq!(fmt("{a}", &[("b", "done"), ("a", "{b}")]), "{b}");
+        // A repeated name: the first pass replaces every occurrence.
+        assert_eq!(fmt("{a}", &[("a", "first"), ("a", "second")]), "first");
+    }
+
+    #[test]
+    fn unknown_strings_come_back_unchanged_in_every_lookup() {
+        let nonsense = "Zqxjkvb never translated";
+        assert_eq!(tr(Lang::EN, nonsense), nonsense);
+        assert_eq!(tr(Lang::PT_BR, nonsense), nonsense);
+        assert_eq!(tr_ctx(Lang::PT_BR, "no-such-context", nonsense), nonsense);
+        assert_eq!(tr_id(Lang::PT_BR, "no.such.id", nonsense), nonsense);
+        assert_eq!(message(Lang::PT_BR, nonsense), nonsense);
+        // English is the source language: it never has a catalog entry.
+        assert!(!has(Lang::EN, nonsense));
+        assert!(!has(Lang::PT_BR, nonsense));
+    }
+
+    #[test]
+    fn plural_without_a_catalog_row_uses_english_one_and_other() {
+        let one = "{n} zqxjkvb";
+        let other = "{n} zqxjkvbs";
+        assert_eq!(trn(Lang::EN, 1, one, other), "1 zqxjkvb");
+        assert_eq!(trn(Lang::EN, 0, one, other), "0 zqxjkvbs");
+        assert_eq!(trn(Lang::EN, 2, one, other), "2 zqxjkvbs");
+        // No @plural row for this key in Portuguese either: same English fallback.
+        assert_eq!(trn(Lang::PT_BR, 1, one, other), "1 zqxjkvb");
+        assert_eq!(trn(Lang::PT_BR, 3, one, other), "3 zqxjkvbs");
+    }
+}
