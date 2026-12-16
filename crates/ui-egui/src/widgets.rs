@@ -553,3 +553,282 @@ pub fn wordmark_in(ui: &mut Ui, app: &xiri_launcher_core::xiri::AppInfo, size: f
 pub fn heading(text: &str, size: f32, color: Color32) -> RichText {
     RichText::new(text).size(size).family(theme::display()).color(color).extra_letter_spacing(-0.02 * size)
 }
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    use super::*;
+
+    #[test]
+    fn human_bytes_rounds_at_each_unit_boundary() {
+        assert_eq!(human_bytes(0), "1 KB");
+        assert_eq!(human_bytes(512), "1 KB");
+        assert_eq!(human_bytes(1536), "2 KB");
+        // Just under a megabyte still reads in kilobytes, rounded up.
+        assert_eq!(human_bytes(1024 * 1024 - 1), "1024 KB");
+        assert_eq!(human_bytes(1024 * 1024), "1 MB");
+        assert_eq!(human_bytes(3 * 1024 * 1024 / 2), "2 MB");
+        assert_eq!(human_bytes(1024 * 1024 * 1024 - 1), "1024 MB");
+        assert_eq!(human_bytes(1024 * 1024 * 1024), "1.0 GB");
+        assert_eq!(human_bytes(5 * 1024 * 1024 * 1024 / 2), "2.5 GB");
+    }
+
+    #[test]
+    fn tone_color_picks_the_token_for_each_tone() {
+        for t in [Tokens::DARK, Tokens::LIGHT] {
+            assert_eq!(tone_color(&t, Tone::Good), t.good);
+            assert_eq!(tone_color(&t, Tone::Warn), t.warn);
+            assert_eq!(tone_color(&t, Tone::Info), t.accent_ink);
+            assert_eq!(tone_color(&t, Tone::Neutral), t.muted);
+            assert_eq!(tone_color(&t, Tone::Faint), t.faint);
+        }
+    }
+
+    #[test]
+    fn cells_change_only_on_a_new_choice_and_read_in_order_right_to_left() {
+        // (chosen, times cells() reported a change)
+        let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
+            |ui, state: &mut (u8, u32)| {
+                ui.horizontal(|ui| {
+                    let options = [
+                        (0, Cell { label: "All", tip: "all", count: Some((3, None)) }),
+                        (1, Cell { label: "Ready", tip: "ready", count: None }),
+                    ];
+                    if cells(ui, &mut state.0, &options) {
+                        state.1 += 1;
+                    }
+                });
+            },
+            (0, 0),
+        );
+        h.run_steps(2);
+        // The count is part of the announced name.
+        let all = h.get_by_label("All 3").rect();
+        let ready = h.get_by_label("Ready").rect();
+        assert_eq!(all.height(), theme::CONTROL_H);
+        assert_eq!(ready.left(), all.right(), "shared hairline box, no gap");
+
+        h.get_by_label("Ready").click();
+        h.run_steps(2);
+        assert_eq!(*h.state(), (1, 1));
+        // Clicking the chosen cell again changes nothing and reports no change.
+        h.get_by_label("Ready").click();
+        h.run_steps(2);
+        assert_eq!(*h.state(), (1, 1));
+        h.get_by_label("All 3").click();
+        h.run_steps(2);
+        assert_eq!(*h.state(), (0, 2));
+
+        let mut rtl = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
+            |ui, value: &mut u8| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let options = [
+                        (0, Cell { label: "All", tip: "all", count: None }),
+                        (1, Cell { label: "Ready", tip: "ready", count: None }),
+                    ];
+                    cells(ui, value, &options);
+                });
+            },
+            0,
+        );
+        rtl.run_steps(2);
+        let all = rtl.get_by_label("All").rect();
+        let ready = rtl.get_by_label("Ready").rect();
+        assert!(all.left() < ready.left(), "first option still reads first: {all:?} {ready:?}");
+        assert_eq!(ready.left(), all.right());
+    }
+
+    #[test]
+    fn cells_apart_puts_the_gap_between_options() {
+        let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
+            |ui, value: &mut u8| {
+                ui.horizontal(|ui| {
+                    let options = [
+                        (0, Cell { label: "All", tip: "all", count: None }),
+                        (1, Cell { label: "Ready", tip: "ready", count: None }),
+                    ];
+                    cells_apart(ui, value, &options, 10.0);
+                });
+            },
+            0,
+        );
+        h.run_steps(2);
+        let all = h.get_by_label("All").rect();
+        let ready = h.get_by_label("Ready").rect();
+        assert_eq!(ready.left() - all.right(), 10.0);
+    }
+
+    #[test]
+    fn button_honours_its_minimum_width_and_disabled_state() {
+        // (enabled, clicks reported to the caller)
+        let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
+            |ui, state: &mut (bool, u32)| {
+                ui.set_enabled(state.0);
+                if button(ui, "Install", Kind::Primary, 200.0).clicked() {
+                    state.1 += 1;
+                }
+            },
+            (true, 0),
+        );
+        h.run_steps(2);
+        let rect = h.get_by_label("Install").rect();
+        assert_eq!((rect.width(), rect.height()), (200.0, theme::CONTROL_H));
+        h.get_by_label("Install").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1, 1);
+
+        h.state_mut().0 = false;
+        h.run_steps(2);
+        h.get_by_label("Install").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1, 1, "a disabled button reports no click");
+    }
+
+    #[test]
+    fn button_width_never_goes_below_the_minimum() {
+        let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
+            |ui, widths: &mut Vec<f32>| {
+                if widths.is_empty() {
+                    widths.push(button_width(ui, "Go", 10.0));
+                    widths.push(button_width(ui, "Go", 400.0));
+                    widths.push(button_width(ui, "A much longer label", 10.0));
+                }
+            },
+            Vec::new(),
+        );
+        h.run_steps(2);
+        let widths = h.state();
+        assert!(widths[0] > 10.0, "natural width wins over a small minimum: {widths:?}");
+        assert_eq!(widths[1], 400.0);
+        assert!(widths[2] > widths[0], "a longer label needs more room: {widths:?}");
+    }
+
+    #[test]
+    fn nav_icon_is_square_and_busy_ignores_clicks() {
+        // (busy, clicks reported to the caller)
+        let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
+            |ui, state: &mut (bool, u32)| {
+                if nav_icon(ui, "R", "Refresh", 40.0, state.0).clicked() {
+                    state.1 += 1;
+                }
+            },
+            (false, 0),
+        );
+        h.run_steps(2);
+        let rect = h.get_by_label("Refresh").rect();
+        assert_eq!((rect.width(), rect.height()), (40.0, 40.0));
+        h.get_by_label("Refresh").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1, 1);
+
+        h.state_mut().0 = true;
+        h.run_steps(2);
+        h.get_by_label("Refresh").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1, 1, "busy shows a spinner and can't be clicked");
+    }
+
+    #[test]
+    fn glyph_button_is_a_control_sized_square_that_clicks() {
+        let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
+            |ui, clicks: &mut u32| {
+                ui.horizontal(|ui| {
+                    if glyph_button(ui, Glyph::Pause, "Pause").clicked() {
+                        *clicks += 1;
+                    }
+                    if glyph_button(ui, Glyph::Close, "Close").clicked() {
+                        *clicks += 10;
+                    }
+                });
+            },
+            0,
+        );
+        h.run_steps(2);
+        for label in ["Pause", "Close"] {
+            let rect = h.get_by_label(label).rect();
+            assert_eq!((rect.width(), rect.height()), (theme::CONTROL_H, theme::CONTROL_H));
+        }
+        h.get_by_label("Close").click();
+        h.run_steps(2);
+        assert_eq!(*h.state(), 10);
+    }
+
+    #[test]
+    fn badge_and_tag_size_to_their_label() {
+        let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
+            |ui, _: &mut ()| {
+                ui.horizontal(|ui| {
+                    badge(ui, "New", Color32::WHITE);
+                    badge(ui, "A longer badge", Color32::WHITE);
+                    tag(ui, "01", Color32::BLACK, Color32::WHITE);
+                });
+            },
+            (),
+        );
+        h.run_steps(2);
+        let short = h.get_by_label("New").rect();
+        let long = h.get_by_label("A longer badge").rect();
+        assert_eq!(short.height(), 20.0);
+        assert_eq!(long.height(), 20.0);
+        assert!(long.width() > short.width(), "badge grows with its text: {short:?} {long:?}");
+        let tag_rect = h.get_by_label("01").rect();
+        assert!(tag_rect.width() > 16.0 && tag_rect.height() > 8.0, "tag pads its label: {tag_rect:?}");
+    }
+
+    #[test]
+    fn hud_elided_cuts_to_the_width_but_keeps_the_full_name() {
+        let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
+            |ui, _: &mut ()| {
+                hud_elided(ui, "A very long status label that will not fit", Color32::WHITE, 80.0);
+            },
+            (),
+        );
+        h.run_steps(2);
+        let rect = h.get_by_label("A very long status label that will not fit").rect();
+        assert!(rect.width() <= 80.0, "elided to the given width: {rect:?}");
+    }
+
+    #[test]
+    fn progress_announces_its_caption_for_every_fraction() {
+        let mut h = Harness::builder().with_size(vec2(500.0, 200.0)).build_ui_state(
+            |ui, _: &mut ()| {
+                ui.vertical(|ui| {
+                    progress(ui, Some(0.5), "Half", Color32::WHITE, 200.0);
+                    progress(ui, Some(2.0), "Over", Color32::WHITE, 200.0);
+                    progress(ui, None, "Working", Color32::WHITE, 200.0);
+                });
+            },
+            (),
+        );
+        h.run_steps(2);
+        for caption in ["Half", "Over", "Working"] {
+            assert_eq!(h.get_by_label(caption).rect().width(), 200.0);
+        }
+    }
+
+    #[test]
+    fn icon_links_read_in_the_order_given_even_right_to_left() {
+        let links = [
+            IconLink { name: "GitHub", label: "GitHub".into(), tip: "GitHub".into(), url: "https://example.invalid/gh" },
+            IconLink { name: "Discord", label: "Discord".into(), tip: "Discord".into(), url: "https://example.invalid/dc" },
+            IconLink { name: "NoSuchService", label: "Missing".into(), tip: "Missing".into(), url: "https://example.invalid/x" },
+        ];
+        let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
+            move |ui, _: &mut ()| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    icon_links(ui, 20.0, &links);
+                });
+            },
+            (),
+        );
+        h.run_steps(2);
+        let github = h.get_by_label("GitHub").rect();
+        let discord = h.get_by_label("Discord").rect();
+        assert!(github.left() < discord.left(), "first link still reads first: {github:?} {discord:?}");
+        assert_eq!(github.width(), discord.width());
+        // An unknown service draws nothing instead of a broken tile.
+        assert!(h.query_by_label("Missing").is_none());
+    }
+}
