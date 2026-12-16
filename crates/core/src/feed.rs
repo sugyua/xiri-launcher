@@ -281,10 +281,15 @@ struct RawApp {
 
 impl RawApp {
     fn into_app(self) -> FeedApp {
+        let had_release = self.latest_release.is_some();
+        let release = self.latest_release.and_then(RawRelease::into_release);
         FeedApp {
             repo: self.repo.filter(|r| r.split('/').count() == 2),
-            release: self.latest_release.and_then(RawRelease::into_release),
-            fetched_at: self.app_last_fetched.as_deref().and_then(parse_rfc3339),
+            // A release that doesn't hold up (missing/empty/overlong tag) is not
+            // "no release": dropping `fetched_at` makes the answer AskGitHub
+            // instead of Fresh(None) suppressing the fallback for a day.
+            fetched_at: if had_release && release.is_none() { None } else { self.app_last_fetched.as_deref().and_then(parse_rfc3339) },
+            release,
         }
     }
 }
@@ -703,7 +708,7 @@ mod tests {
         for bad in [
             "https://github.com/storytold/photocraft/releases/../../../../attacker/repo/releases/tag/v9",
             "https://github.com/storytold/photocraft/releases/%2e%2e/%2e%2e/attacker/repo",
-            "https://github.com/storytold/photocraft/releases\\..\\..\\attacker\\repo",
+            "https://github.com/storytold/photocraft/releases\\\\..\\\\..\\\\attacker\\\\repo",
             "https://github.com/storytold/photocraft/releases/tag/v0.6.0|calc.exe",
             "https://github.com/storytold/photocraft/releases/tag/v0.6.0?x=1",
             "https://github.com/storytold/photocraft/releases/tag/v0.6.0#frag",
