@@ -18,7 +18,8 @@ pub struct OsRelease {
 /// Reads `os-release` text (`KEY=value` lines, values optionally quoted).
 pub fn parse_os_release(text: &str) -> OsRelease {
     let mut out = OsRelease::default();
-    for line in text.lines() {
+    // A UTF-8 BOM (some editors/tools write one) must not hide the first key.
+    for line in text.strip_prefix('\u{feff}').unwrap_or(text).lines() {
         let line = line.trim();
         if line.starts_with('#') {
             continue;
@@ -54,7 +55,9 @@ fn family(id: &str) -> Option<PackageKind> {
     match id {
         "debian" | "ubuntu" => Some(PackageKind::Deb),
         "fedora" | "rhel" | "centos" | "suse" | "sles" => Some(PackageKind::Rpm),
-        _ if id.starts_with("opensuse") => Some(PackageKind::Rpm),
+        // `opensuse`, `opensuse-leap`, `opensuse-tumbleweed`, … — but not a
+        // different distro that merely starts with the same letters.
+        _ if id == "opensuse" || id.starts_with("opensuse-") => Some(PackageKind::Rpm),
         "arch" | "manjaro" | "endeavouros" | "garuda" | "cachyos" | "artix" => Some(PackageKind::ArchPkg),
         _ => None,
     }
@@ -150,5 +153,40 @@ ID_LIKE=debian
         assert_eq!(native_package(&os("someos", &["unknown", "debian", "fedora"])), Some(PackageKind::Deb));
         assert_eq!(native_package(&os("", &["arch"])), Some(PackageKind::ArchPkg));
         assert_eq!(native_package(&os("someos", &[])), None);
+    }
+
+    #[test]
+    fn a_bom_does_not_hide_the_first_key() {
+        assert_eq!(parse_os_release("\u{feff}ID=fedora\nID_LIKE=rhel\n"), OsRelease { id: "fedora".into(), id_like: vec!["rhel".into()] });
+        assert_eq!(native("\u{feff}ID=ubuntu\n"), Some(PackageKind::Deb));
+        // A BOM anywhere else is just junk in that line, not a key.
+        assert_eq!(parse_os_release("ID=arch\n\u{feff}ID_LIKE=debian\n").id_like, Vec::<String>::new());
+    }
+
+    #[test]
+    fn malformed_lines_never_guess_a_family() {
+        // Lower-case keys are not os-release keys, mismatched quotes keep the
+        // value unrecognised, and `=` glued into the value is not a family:
+        // all fall back to AppImages instead of a guessed package format.
+        for text in [
+            "id=fedora\n",
+            "Id=fedora\n",
+            "ID=\"fedora'\n",
+            "ID='fedora\"\n",
+            "ID=fedora=extra\n",
+            "ID==fedora\n",
+            "ID\n",
+            "=fedora\n",
+            "ID=fedora # comment\n",
+        ] {
+            assert_eq!(native(text), None, "{text:?}");
+        }
+        // The openSUSE prefix needs its boundary.
+        for id in ["opensuseevil", "opensuse2", "opensuse_"] {
+            assert_eq!(native_package(&OsRelease { id: id.into(), id_like: vec![] }), None, "{id}");
+        }
+        // An empty ID still lets ID_LIKE decide.
+        assert_eq!(native("ID=\nID_LIKE=debian\n"), Some(PackageKind::Deb));
+        assert_eq!(native("ID=\"\"\nID_LIKE=\"arch\"\n"), Some(PackageKind::ArchPkg));
     }
 }

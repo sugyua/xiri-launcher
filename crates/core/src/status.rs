@@ -54,6 +54,7 @@ impl InstallSource {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Installed {
     /// `None` when the copy is there but its version couldn't be read.
+    #[serde(default, deserialize_with = "de_version")]
     pub version: Option<Version>,
     pub source: InstallSource,
     /// Where it lives: the `.app`, the exe, the AppImage, or the binary of a package.
@@ -61,6 +62,18 @@ pub struct Installed {
     /// The package that installed it, for package-manager installs (`photocraft-bin`).
     #[serde(default)]
     pub package: Option<String>,
+}
+
+/// Reads a stored version leniently: records written by other builds (or by
+/// hand) may spell it `v0.5`, `0.5` or not at all, and a version this build
+/// can't read must not lose the whole record (source, location, package) —
+/// it becomes `None`, exactly like a copy whose version couldn't be read.
+fn de_version<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Version>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(match value {
+        Some(serde_json::Value::String(text)) => version::parse(&text),
+        _ => None,
+    })
 }
 
 /// The status shown on an app's card or row.
@@ -220,5 +233,71 @@ mod tests {
         assert_eq!(unversioned.package, None);
         // A source this build doesn't know is an error, not a guess.
         assert!(serde_json::from_str::<Installed>(r#"{"version":null,"source":"Snap","location":"/snap/app"}"#).is_err());
+    }
+
+    #[test]
+    fn a_stored_version_this_build_cannot_read_does_not_lose_the_record() {
+        // Spellings other builds/platforms write still read as versions.
+        for (stored, expected) in [("v0.5.0", "0.5.0"), ("0.5", "0.5.0"), ("0.2.0~rc.1-1", "0.2.0-rc.1")] {
+            let json = format!(r#"{{"version":"{stored}","source":"Deb","location":"/usr/bin/app","package":"app"}}"#);
+            let loaded: Installed = serde_json::from_str(&json).unwrap();
+            assert_eq!(loaded.version, version::parse(expected), "{stored}");
+            assert_eq!(loaded.package.as_deref(), Some("app"), "{stored}");
+        }
+        // Garbage, a number, an object or a missing field: the version is
+        // unknown, but source/location/package survive.
+        for json in [
+            r#"{"version":"garbage","source":"Rpm","location":"/usr/bin/app","package":"app"}"#,
+            r#"{"version":0.5,"source":"Rpm","location":"/usr/bin/app","package":"app"}"#,
+            r#"{"version":{"major":0},"source":"Rpm","location":"/usr/bin/app","package":"app"}"#,
+            r#"{"source":"Rpm","location":"/usr/bin/app","package":"app"}"#,
+        ] {
+            let loaded: Installed = serde_json::from_str(json).unwrap();
+            assert_eq!(loaded.version, None, "{json}");
+            assert_eq!(loaded.source, InstallSource::Rpm, "{json}");
+            assert_eq!(loaded.location, "/usr/bin/app", "{json}");
+            assert_eq!(loaded.package.as_deref(), Some("app"), "{json}");
+        }
+        // Fields a newer build adds are ignored, not an error.
+        let future: Installed = serde_json::from_str(r#"{"version":"0.5.0","source":"Flatpak","location":"/app","future_field":true}"#).unwrap();
+        assert_eq!(future.version, version::parse("0.5.0"));
+        assert_eq!(future.package, None);
+    }
+
+    #[test]
+    fn install_source_names_in_records_are_stable() {
+        // These strings live in saved records: renaming a variant would
+        // silently orphan every install recorded with the old name.
+        let cases = [
+            (InstallSource::Launcher, "\"Launcher\""),
+            (InstallSource::MacApp, "\"MacApp\""),
+            (InstallSource::Msi, "\"Msi\""),
+            (InstallSource::Deb, "\"Deb\""),
+            (InstallSource::Rpm, "\"Rpm\""),
+            (InstallSource::Pacman, "\"Pacman\""),
+            (InstallSource::Flatpak, "\"Flatpak\""),
+            (InstallSource::AppImage, "\"AppImage\""),
+            (InstallSource::Binary, "\"Binary\""),
+        ];
+        for (source, json) in cases {
+            assert_eq!(serde_json::to_string(&source).unwrap(), json, "{source:?}");
+            assert_eq!(serde_json::from_str::<InstallSource>(json).unwrap(), source, "{json}");
+        }
+    }
+
+    #[test]
+    fn a_prerelease_of_the_installed_version_is_not_an_update() {
+        let rc = Version::parse("0.5.0-rc.1").unwrap();
+        let stable = Version::new(0, 5, 0);
+        // Installed the stable 0.5.0; the latest release being its own
+        // pre-release (or the same version with build metadata) is current.
+        assert_eq!(status(Some(&inst("0.5.0")), Latest::Found { version: Some(&rc), has_asset: true }), AppStatus::UpToDate);
+        let build = Version::parse("0.5.0+build.7").unwrap();
+        assert_eq!(status(Some(&inst("0.5.0")), Latest::Found { version: Some(&build), has_asset: true }), AppStatus::UpToDate);
+        // Installed the pre-release; the stable release of the same version
+        // is an update, and so is a newer pre-release.
+        assert_eq!(status(Some(&inst("0.5.0-rc.1")), Latest::Found { version: Some(&stable), has_asset: true }), AppStatus::UpdateAvailable);
+        let rc2 = Version::parse("0.5.0-rc.2").unwrap();
+        assert_eq!(status(Some(&inst("0.5.0-rc.1")), Latest::Found { version: Some(&rc2), has_asset: true }), AppStatus::UpdateAvailable);
     }
 }
