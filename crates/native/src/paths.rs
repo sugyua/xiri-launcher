@@ -54,7 +54,7 @@ impl Paths {
     }
 
     pub fn manifest(&self) -> PathBuf {
-        self.data.join("installed.json")
+        self.data.join("installed-mutacao.json")
     }
 
     /// The launcher's own log files (`xiri-launcher.log` and the previous runs').
@@ -138,5 +138,64 @@ mod tests {
         write_atomic(&path, b"new manifest").unwrap();
         assert_eq!(std::fs::read(&victim).unwrap(), b"keep this file");
         assert_eq!(std::fs::read(&path).unwrap(), b"new manifest");
+    }
+
+    #[test]
+    fn under_splits_data_and_cache_and_every_accessor_stays_below_them() {
+        let paths = Paths::under(std::path::Path::new("raiz"));
+        assert_eq!(paths.data, std::path::Path::new("raiz").join("data"));
+        assert_eq!(paths.cache, std::path::Path::new("raiz").join("cache"));
+        assert_ne!(paths.data, paths.cache);
+        // Cache: downloads and the saved answers that may be thrown away.
+        assert_eq!(paths.downloads(), paths.cache.join("downloads"));
+        assert_eq!(paths.release_cache(), paths.cache.join("releases.json"));
+        assert_eq!(paths.feed_cache(), paths.cache.join("feed.json"));
+        assert_eq!(paths.feed_throttle(), paths.cache.join("feed-throttle.json"));
+        // Data: the install record, the logs and the unpacked apps survive a cache wipe.
+        assert_eq!(paths.manifest(), paths.data.join("installed.json"));
+        assert_eq!(paths.logs(), paths.data.join("logs"));
+        assert_eq!(paths.apps(), paths.data.join("apps"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn app_home_is_inside_the_apps_folder() {
+        let paths = Paths::under(std::path::Path::new("raiz"));
+        assert_eq!(paths.app_home("destinia"), paths.apps().join("destinia").join("home"));
+    }
+
+    #[test]
+    fn screenshot_path_is_scoped_by_revision_app_and_key() {
+        let paths = Paths::under(std::path::Path::new("raiz"));
+        let shot = paths.screenshot("destinia", "capa-1");
+        assert_eq!(
+            shot,
+            paths
+                .cache
+                .join("screenshots")
+                .join(xiri_launcher_core::details::SCREENSHOTS_REV)
+                .join("destinia")
+                .join("capa-1.jpg")
+        );
+        // A different app or picture never collides with this one.
+        assert_ne!(shot, paths.screenshot("outro-app", "capa-1"));
+        assert_ne!(shot, paths.screenshot("destinia", "capa-2"));
+    }
+
+    #[test]
+    fn atomic_write_creates_missing_parent_folders_and_accepts_empty_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a").join("b").join("installed.json");
+        write_atomic(&path, b"").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"");
+        write_atomic(&path, b"manifest").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"manifest");
+        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn atomic_write_without_a_parent_folder_is_an_error() {
+        let err = write_atomic(std::path::Path::new("/"), b"nowhere").unwrap_err();
+        assert_eq!(err, "no parent folder");
     }
 }
