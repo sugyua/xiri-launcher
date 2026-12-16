@@ -52,7 +52,7 @@ pub fn t_id<'a>(id: &str, label: &'a str) -> &'a str {
 pub fn fmt(template: &str, args: &[(&str, &str)]) -> String {
     let mut out = template.to_string();
     for (k, v) in args {
-        out = out.replace(&format!("{{{k}}}"), v);
+        out = out.replacen(&format!("{{{k}}}"), v, 1);
     }
     out
 }
