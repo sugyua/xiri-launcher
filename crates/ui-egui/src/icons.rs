@@ -177,7 +177,7 @@ mod tests {
         let light = bytes_of(Some(artcraft_logo(false)));
         assert!(!dark.is_empty() && !light.is_empty());
         assert_ne!(dark, light);
-        assert!(ARTCRAFT_LOGO_ASPECT > 8.0 && ARTCRAFT_LOGO_ASPECT < 10.0);
+        const { assert!(ARTCRAFT_LOGO_ASPECT > 8.0 && ARTCRAFT_LOGO_ASPECT < 10.0) };
         assert!(!bytes_of(Some(artcraft_mark())).is_empty());
     }
 
