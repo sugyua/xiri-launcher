@@ -114,8 +114,8 @@ impl Feed {
         let mut feed = Feed {
             apps: raw.release_info.apps.into_iter().map(|(k, v)| (k.to_lowercase(), v.into_app())).collect(),
             last_fetched: raw.release_info.last_fetched.as_deref().and_then(parse_rfc3339),
-            app_renames: raw.app_renames.into_iter().filter_map(RawAppRename::into_rename).collect(),
-            repo_renames: raw.repo_renames.into_iter().filter_map(RawRepoRename::into_rename).collect(),
+            app_renames: raw.app_renames.into_iter().filter_map(RawAppRename::into_rename).take(MAX_NOTICES).collect(),
+            repo_renames: raw.repo_renames.into_iter().filter_map(RawRepoRename::into_rename).take(MAX_NOTICES).collect(),
             announcements: raw.important_notices.announcements.into_iter().filter_map(|n| n.into_notice("announcement")).take(MAX_NOTICES).collect(),
             alerts: raw.important_notices.alerts.into_iter().filter_map(|n| n.into_notice("alert")).take(MAX_NOTICES).collect(),
             mirror: None,
@@ -201,12 +201,19 @@ impl FeedRelease {
                 sha256: sha.clone().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())).map(|h| h.to_ascii_lowercase()),
             })
             .collect();
+        // The page link must stay under this repo's releases: a raw prefix check lets
+        // `…/releases/../../../../attacker/repo/…` (or the backslash spelling browsers
+        // normalise the same way) climb out, and shell metacharacters must not reach
+        // the system opener. Anything doubtful falls back to the tag page.
+        let page_ok = self.html_url.strip_prefix(&releases_page).is_some_and(|rest| {
+            !rest.contains(['?', '#', '\\']) && !rest.split('/').any(|seg| seg == "." || seg == "..") && release::safe_web_link(&self.html_url)
+        });
         Some(Release {
             version: Some(version),
             name: if self.name.is_empty() { self.tag.clone() } else { truncate(&self.name, 120) },
             tag: self.tag.clone(),
             published_at: self.published_at,
-            html_url: if self.html_url.starts_with(&releases_page) { self.html_url.clone() } else { format!("{releases_page}tag/{}", self.tag) },
+            html_url: if page_ok { self.html_url.clone() } else { format!("{releases_page}tag/{}", self.tag.trim()) },
             notes: truncate(&self.notes, 64 * 1024),
             prerelease: self.prerelease,
             assets,
@@ -274,10 +281,15 @@ struct RawApp {
 
 impl RawApp {
     fn into_app(self) -> FeedApp {
+        let had_release = self.latest_release.is_some();
+        let release = self.latest_release.and_then(RawRelease::into_release);
         FeedApp {
             repo: self.repo.filter(|r| r.split('/').count() == 2),
-            release: self.latest_release.and_then(RawRelease::into_release),
-            fetched_at: self.app_last_fetched.as_deref().and_then(parse_rfc3339),
+            // A release that doesn't hold up (missing/empty/overlong tag) is not
+            // "no release": dropping `fetched_at` makes the answer AskGitHub
+            // instead of Fresh(None) suppressing the fallback for a day.
+            fetched_at: if had_release && release.is_none() { None } else { self.app_last_fetched.as_deref().and_then(parse_rfc3339) },
+            release,
         }
     }
 }
@@ -305,11 +317,11 @@ impl RawRelease {
         let tag = self.tag.filter(|t| !t.is_empty() && t.len() <= 64)?;
         Some(FeedRelease {
             tag,
-            name: self.name.unwrap_or_default(),
+            name: truncate(&self.name.unwrap_or_default(), 120),
             published_at: self.published_at.as_deref().and_then(parse_rfc3339),
-            html_url: self.html_url.unwrap_or_default(),
+            html_url: self.html_url.filter(|u| u.len() <= 2000).unwrap_or_default(),
             prerelease: self.prerelease,
-            notes: self.notes_markdown.unwrap_or_default(),
+            notes: truncate(&self.notes_markdown.unwrap_or_default(), 64 * 1024),
             assets: self.assets.into_iter().filter_map(|a| Some((a.name?, a.size_bytes, a.download_url?, a.sha256))).take(300).collect(),
         })
     }
@@ -345,7 +357,10 @@ struct RawAppRename {
 
 impl RawAppRename {
     fn into_rename(self) -> Option<AppRename> {
-        (!self.old_name_lower.is_empty() && !self.new_name_lower.is_empty()).then(|| AppRename {
+        // The lowercase names become map keys and notice ids, so they are bounded too,
+        // not just the display names.
+        let bounded = |s: &str| !s.is_empty() && s.len() <= 80;
+        (bounded(&self.old_name_lower) && bounded(&self.new_name_lower)).then(|| AppRename {
             old_name: if self.old_name.is_empty() { self.old_name_lower.clone() } else { truncate(&self.old_name, 80) },
             new_name: if self.new_name.is_empty() { self.new_name_lower.clone() } else { truncate(&self.new_name, 80) },
             old_name_lower: self.old_name_lower.to_lowercase(),
@@ -372,7 +387,8 @@ impl RawRepoRename {
     fn into_rename(self) -> Option<RepoRename> {
         let ok = |r: &str| {
             let mut parts = r.split('/');
-            matches!((parts.next(), parts.next(), parts.next()), (Some(a), Some(b), None) if a.eq_ignore_ascii_case(GITHUB_OWNER) && !b.is_empty()
+            r.len() <= 140
+                && matches!((parts.next(), parts.next(), parts.next()), (Some(a), Some(b), None) if a.eq_ignore_ascii_case(GITHUB_OWNER) && !b.is_empty()
           && r.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_./".contains(&c)))
         };
         (ok(&self.old_name) && ok(&self.new_name)).then(|| RepoRename {
@@ -415,9 +431,13 @@ impl RawNotice {
                 && l.len() <= 2000
                 && !l.chars().any(|c| c.is_whitespace() || c.is_control() || release::is_shell_meta(c))
         });
+        // The id is persisted with dismissals: keep it bounded even when the feed
+        // sends a huge title or a non-date `created_at`.
+        let created = self.created_at.as_deref().filter(|c| c.len() <= 64).unwrap_or("");
+        let title = truncate(self.title.trim(), 200);
         Some(Notice {
-            id: format!("{kind}:{}:{}", self.created_at.as_deref().unwrap_or(""), self.title.trim()),
-            title: truncate(self.title.trim(), 200),
+            id: format!("{kind}:{created}:{title}"),
+            title,
             body: truncate(self.body.trim(), MAX_TEXT),
             link,
             created_at: self.created_at.as_deref().and_then(parse_rfc3339),
@@ -646,5 +666,147 @@ mod tests {
         assert_eq!(titles, ["New: CADCraft 1.0", "PdfCraft is now DocuCraft"]);
         // Ids are stable across parses, so dismissals stick.
         assert_eq!(Feed::parse(&with_notices).unwrap().alerts[0].id, feed.alerts[0].id);
+    }
+
+    #[test]
+    fn freshness_boundary_future_and_mirror_spelling() {
+        // fetched 2026-10-09T13:00:00Z; exactly MAX_AGE later is still fresh.
+        let fetched = parse_rfc3339("2026-10-09T13:00:00Z").unwrap();
+        let feed = Feed::parse(&sample()).unwrap();
+        assert!(matches!(feed.answer(app("photocraft"), fetched + MAX_AGE), FeedAnswer::Fresh(Some(_))));
+        assert_eq!(feed.answer(app("photocraft"), fetched + MAX_AGE + 1), FeedAnswer::AskGitHub);
+        // Clock skew: a future fetch time counts as just now, however far ahead.
+        assert!(matches!(feed.answer(app("photocraft"), fetched - 10 * MAX_AGE), FeedAnswer::Fresh(Some(_))));
+        // A mirror base without the trailing slash is not a mirror, so staleness applies.
+        let no_slash = Feed::parse(&sample()).unwrap().with_mirror("http://127.0.0.1:8787");
+        assert_eq!(no_slash.mirror, None);
+        assert_eq!(no_slash.answer(app("photocraft"), fetched + MAX_AGE + 1), FeedAnswer::AskGitHub);
+        // An empty mirror base is not one either.
+        assert_eq!(Feed::default().with_mirror("").mirror, None);
+    }
+
+    #[test]
+    fn repo_rename_chains_cycles_and_hop_limit() {
+        let mut feed = Feed::default();
+        let rename = |old: &str, new: &str| RepoRename { old_repo: old.into(), new_repo: new.into(), renamed_at: None };
+        feed.repo_renames = vec![rename("storytold/photocraft", "storytold/photo2"), rename("STORYTOLD/PHOTO2", "storytold/photo3")];
+        assert_eq!(feed.repo_for(app("photocraft")), "storytold/photo3", "chains are followed case-insensitively");
+        // A cycle stops instead of looping; a self-rename is a no-op.
+        feed.repo_renames = vec![rename("storytold/photocraft", "storytold/photo2"), rename("storytold/photo2", "storytold/photocraft")];
+        assert!(["storytold/photocraft", "storytold/photo2"].contains(&feed.repo_for(app("photocraft")).as_str()));
+        feed.repo_renames = vec![rename("storytold/photocraft", "Storytold/PhotoCraft")];
+        assert_eq!(feed.repo_for(app("photocraft")), "storytold/photocraft");
+        // More hops than the limit: it stops part-way rather than following forever.
+        feed.repo_renames = (0..12).map(|i| rename(&format!("storytold/r{i}"), &format!("storytold/r{}", i + 1))).collect();
+        feed.repo_renames.insert(0, rename("storytold/photocraft", "storytold/r0"));
+        assert_eq!(feed.repo_for(app("photocraft")), "storytold/r7");
+    }
+
+    #[test]
+    fn page_link_cannot_traverse_or_carry_shell_metacharacters() {
+        let page = "https://github.com/storytold/photocraft/releases/tag/v0.6.0";
+        for bad in [
+            "https://github.com/storytold/photocraft/releases/../../../../attacker/repo/releases/tag/v9",
+            "https://github.com/storytold/photocraft/releases/%2e%2e/%2e%2e/attacker/repo",
+            "https://github.com/storytold/photocraft/releases\\\\..\\\\..\\\\attacker\\\\repo",
+            "https://github.com/storytold/photocraft/releases/tag/v0.6.0|calc.exe",
+            "https://github.com/storytold/photocraft/releases/tag/v0.6.0?x=1",
+            "https://github.com/storytold/photocraft/releases/tag/v0.6.0#frag",
+            "https://github.com/storytold/photocraft/releases",
+            "https://github.com/storytold/other/releases/tag/v0.6.0",
+        ] {
+            let json = sample().replace(page, bad);
+            let FeedAnswer::Fresh(Some(r)) = Feed::parse(&json).unwrap().answer(app("photocraft"), NOW) else { panic!("{bad}") };
+            assert_eq!(r.html_url, page, "{bad} must fall back to the tag page");
+        }
+        // The genuine page link is kept as sent.
+        let FeedAnswer::Fresh(Some(r)) = Feed::parse(&sample()).unwrap().answer(app("photocraft"), NOW) else { panic!() };
+        assert_eq!(r.html_url, page);
+    }
+
+    #[test]
+    fn renames_and_notices_are_capped_and_bounded() {
+        let app_renames: Vec<String> = (0..30).map(|i| format!(r#"{{"old_name_lower":"old{i}","new_name_lower":"new{i}"}}"#)).collect();
+        let repo_renames: Vec<String> = (0..30).map(|i| format!(r#"{{"old_name":"storytold/r{i}","new_name":"storytold/s{i}"}}"#)).collect();
+        let notices: Vec<String> = (0..30).map(|i| format!(r#"{{"title":"n{i}"}}"#)).collect();
+        let json = format!(
+            r#"{{"app_renames":[{}],"repo_renames":[{}],"important_notices":{{"announcements":[{}],"alerts":[{}]}}}}"#,
+            app_renames.join(","),
+            repo_renames.join(","),
+            notices.join(","),
+            notices.join(",")
+        );
+        let feed = Feed::parse(&json).unwrap();
+        assert_eq!(feed.app_renames.len(), MAX_NOTICES);
+        assert_eq!(feed.repo_renames.len(), MAX_NOTICES);
+        assert_eq!(feed.alerts.len(), MAX_NOTICES);
+        // Announcements are the capped list plus at most one notice per capped rename.
+        assert_eq!(feed.announcements.len(), 2 * MAX_NOTICES);
+        // Oversized rename names are dropped, not stored.
+        let long = "x".repeat(81);
+        let json = format!(
+            r#"{{"app_renames":[{{"old_name_lower":"{long}","new_name_lower":"new"}}],
+            "repo_renames":[{{"old_name":"storytold/{long}{long}","new_name":"storytold/new"}}]}}"#
+        );
+        let feed = Feed::parse(&json).unwrap();
+        assert!(feed.app_renames.is_empty() && feed.repo_renames.is_empty());
+        // A huge title / bogus created_at cannot bloat the persisted notice id.
+        let json = format!(r#"{{"important_notices":{{"alerts":[{{"title":"{}","created_at":"{}"}}]}}}}"#, "t".repeat(5000), "c".repeat(5000));
+        let feed = Feed::parse(&json).unwrap();
+        assert!(feed.alerts[0].id.len() <= 220, "{}", feed.alerts[0].id.len());
+        assert!(feed.alerts[0].title.len() <= 203);
+    }
+
+    #[test]
+    fn release_fields_are_bounded_and_hashes_normalised() {
+        let json = sample()
+            .replace(HASH, &HASH.to_uppercase())
+            .replace("\"notes_markdown\": \"Notes\"", &format!("\"notes_markdown\": \"{}\"", "n".repeat(200_000)));
+        let feed = Feed::parse(&json).unwrap();
+        let entry = &feed.apps["photocraft"];
+        assert!(entry.release.as_ref().unwrap().notes.len() <= 64 * 1024 + 3);
+        let FeedAnswer::Fresh(Some(r)) = feed.answer(app("photocraft"), NOW) else { panic!() };
+        assert_eq!(r.assets[0].sha256.as_deref(), Some(HASH), "uppercase hash is normalised");
+        assert!(r.notes.len() <= 64 * 1024 + 3);
+        // A malformed hash drops only the hash, not the asset; a wrong-typed size reads as 0.
+        let json = sample().replace(HASH, "not-a-hash").replace("\"size_bytes\": 123", "\"size_bytes\": \"big\"");
+        let FeedAnswer::Fresh(Some(r)) = Feed::parse(&json).unwrap().answer(app("photocraft"), NOW) else { panic!() };
+        assert_eq!(r.assets.len(), 1);
+        assert_eq!(r.assets[0].sha256, None);
+        assert_eq!(r.assets[0].size, 0);
+        // An overlong tag is not a release at all; the entry then asks GitHub.
+        let json = sample().replace("\"tag\": \"v0.6.0\"", &format!("\"tag\": \"v{}\"", "1".repeat(100)));
+        assert_eq!(Feed::parse(&json).unwrap().answer(app("photocraft"), NOW), FeedAnswer::AskGitHub);
+    }
+
+    #[test]
+    fn notice_links_titles_and_empty_notices() {
+        let json = r#"{"important_notices":{"announcements":[
+            {"title":"  ","body":"  "},
+            {"title":" http ok ","body":" b ","maybe_web_link":"http://example.com/x"},
+            {"title":"space","maybe_web_link":"https://example.com/a b"},
+            {"title":"long","maybe_web_link":"https://example.com/PLACEHOLDER"},
+            {"body":"body only"}],
+            "alerts":[]}}"#
+            .replace("PLACEHOLDER", &"a".repeat(2100));
+        let feed = Feed::parse(&json).unwrap();
+        assert_eq!(feed.announcements.len(), 4, "the blank notice is dropped");
+        assert_eq!(feed.announcements[0].title, "http ok");
+        assert_eq!(feed.announcements[0].body, "b");
+        assert_eq!(feed.announcements[0].link.as_deref(), Some("http://example.com/x"));
+        assert_eq!(feed.announcements[1].link, None, "whitespace in a link drops it");
+        assert_eq!(feed.announcements[2].link, None, "an overlong link drops it");
+        assert_eq!(feed.announcements[3].title, "");
+        assert_eq!(feed.announcements[3].body, "body only");
+    }
+
+    #[test]
+    fn truncate_respects_char_boundaries() {
+        assert_eq!(truncate("abc", 3), "abc");
+        assert_eq!(truncate("abcd", 3), "abc…");
+        // 'é' is two bytes: cutting at 3 would split it, so it backs off.
+        assert_eq!(truncate("abéx", 3), "ab…");
+        assert_eq!(truncate("", 0), "");
+        assert_eq!(truncate("a", 0), "…");
     }
 }
