@@ -507,6 +507,7 @@ mod tests {
                     // The field's buttons use the launcher's font families.
                     theme::install_fonts(ui.ctx(), None);
                     state.2 = true;
+                    return; // set_fonts applies from the next frame
                 }
                 let (folder, host, _) = state;
                 LauncherUi::folder_field(ui, folder, Some("/default"), host);
