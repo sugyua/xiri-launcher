@@ -84,7 +84,7 @@ fn show_lines(ui: &mut Ui, notes: &str, scale: f32) {
 /// Where a long list folds: just before its (SHOWN + 1)th change. A short list is shown whole.
 fn fold_at(lines: &[Line<'_>]) -> Option<usize> {
     let bullets = lines.iter().filter(|l| matches!(l, Line::Bullet(..))).count();
-    if bullets <= SHOWN {
+    if bullets <= SHOWN + 1 {
         return None;
     }
     lines.iter().enumerate().filter(|(_, l)| matches!(l, Line::Bullet(..))).nth(SHOWN).map(|(i, _)| i)
