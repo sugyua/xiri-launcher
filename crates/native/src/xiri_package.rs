@@ -76,3 +76,143 @@ pub fn validate_package(root: &Path, expected: &XiriManifest) -> Result<PathBuf,
     }
     Ok(target)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Cursor, Write};
+
+    use zip::write::SimpleFileOptions;
+
+    use super::*;
+
+    fn zip_of(build: impl FnOnce(&mut zip::ZipWriter<Cursor<Vec<u8>>>)) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        build(&mut writer);
+        writer.finish().unwrap().into_inner()
+    }
+
+    fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
+        zip_of(|writer| {
+            for (name, data) in files {
+                writer.start_file(*name, SimpleFileOptions::default()).unwrap();
+                writer.write_all(data).unwrap();
+            }
+        })
+    }
+
+    fn rejected(bytes: Vec<u8>) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let why = extract_verified(Cursor::new(bytes), dir.path()).unwrap_err();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "rejected before writing anything");
+        why
+    }
+
+    #[test]
+    fn a_file_cannot_also_be_a_directory_whichever_comes_first() {
+        // The file first: the later entry wants to live inside it.
+        assert_eq!(rejected(archive(&[("a", b"x"), ("a/b.exe", b"x")])), "Arquivo usado como diretório");
+        // The nested file first: the later entry wants to be its parent folder.
+        assert_eq!(rejected(archive(&[("a/b.exe", b"x"), ("a", b"x")])), "Conflito entre arquivo e diretório");
+        // Two spellings of one folder collide too, but a folder and its contents are fine.
+        let duplicate = zip_of(|writer| {
+            writer.add_directory("bin/", SimpleFileOptions::default()).unwrap();
+            writer.add_directory("BIN/", SimpleFileOptions::default()).unwrap();
+        });
+        assert_eq!(rejected(duplicate), "ZIP contém caminho inválido, link ou nomes conflitantes");
+        let dir = tempfile::tempdir().unwrap();
+        let fine = zip_of(|writer| {
+            writer.add_directory("bin/", SimpleFileOptions::default()).unwrap();
+            writer.start_file("bin/app.exe", SimpleFileOptions::default()).unwrap();
+            writer.write_all(b"app").unwrap();
+        });
+        extract_verified(Cursor::new(fine), dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("bin/app.exe")).unwrap(), b"app");
+    }
+
+    #[test]
+    fn a_symlink_entry_is_rejected_before_writing() {
+        // add_symlink, not unix_permissions: the writer masks a regular file's mode to 0o777,
+        // so only a real symlink entry carries the link file type the guard checks.
+        let link = zip_of(|writer| writer.add_symlink("app.exe", "../outside.exe", SimpleFileOptions::default()).unwrap());
+        assert_eq!(rejected(link), "ZIP contém caminho inválido, link ou nomes conflitantes");
+    }
+
+    #[test]
+    fn a_zip_bomb_entry_hits_the_compression_ratio_limit() {
+        // A megabyte of zeros deflates to about a kilobyte: far past the 200x ceiling.
+        let bomb = zip_of(|writer| {
+            let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            writer.start_file("big.bin", options).unwrap();
+            writer.write_all(&vec![0u8; 1_000_000]).unwrap();
+        });
+        assert_eq!(rejected(bomb), "ZIP excede os limites de extração");
+    }
+
+    #[test]
+    fn extraction_never_overwrites_a_file_already_there() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("app.exe"), b"original").unwrap();
+        let bytes = archive(&[("notes.txt", b"notes"), ("app.exe", b"replacement")]);
+        assert!(extract_verified(Cursor::new(bytes), dir.path()).is_err());
+        assert_eq!(std::fs::read(dir.path().join("app.exe")).unwrap(), b"original", "the existing file is untouched");
+        // Preflight cannot know about the clash, so what came before it was already written.
+        assert_eq!(std::fs::read(dir.path().join("notes.txt")).unwrap(), b"notes");
+    }
+
+    #[test]
+    fn an_empty_archive_extracts_nothing_and_garbage_is_not_an_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        extract_verified(Cursor::new(archive(&[])), dir.path()).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        rejected(b"this is not a zip file".to_vec());
+    }
+
+    fn manifest(windows: &str) -> XiriManifest {
+        parse_manifest(format!(r#"{{"schema_version":1{windows}}}"#).as_bytes()).unwrap()
+    }
+
+    fn package(xiri_json: Option<&[u8]>) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        if let Some(bytes) = xiri_json {
+            std::fs::write(dir.path().join("xiri.json"), bytes).unwrap();
+        }
+        dir
+    }
+
+    const WINDOWS: &str = r#","windows":{"asset":"app.zip","entry":{"kind":"exe","path":"bin/app.exe"}}"#;
+
+    #[test]
+    fn validate_package_needs_the_bundled_manifest_to_match_the_remote_one() {
+        let expected = manifest(WINDOWS);
+        let bare = package(None);
+        assert_eq!(validate_package(bare.path(), &expected).unwrap_err(), "O pacote precisa conter xiri.json na raiz");
+        let other = package(Some(br#"{"schema_version":1,"windows":{"asset":"other.zip","entry":{"kind":"exe","path":"bin/app.exe"}}}"#));
+        assert_eq!(validate_package(other.path(), &expected).unwrap_err(), "O contrato do pacote difere do manifesto remoto; atualize o catálogo");
+        // Matching, but neither side names a Windows entry at all.
+        let plain = package(Some(br#"{"schema_version":1}"#));
+        assert_eq!(validate_package(plain.path(), &manifest("")).unwrap_err(), "Sem ponto de entrada Windows");
+        // A manifest padded past 64 KiB is refused, not truncated into acceptance.
+        let mut padded = format!(r#"{{"schema_version":1{WINDOWS}}}"#).into_bytes();
+        padded.resize(70_000, b' ');
+        let fat = package(Some(&padded));
+        assert_eq!(validate_package(fat.path(), &expected).unwrap_err(), "O manifesto excede 64 KiB");
+    }
+
+    #[test]
+    fn validate_package_needs_a_real_entry_file_inside_the_package() {
+        let expected = manifest(WINDOWS);
+        let bundled = format!(r#"{{"schema_version":1{WINDOWS}}}"#);
+        let missing = package(Some(bundled.as_bytes()));
+        assert_eq!(validate_package(missing.path(), &expected).unwrap_err(), "O ponto de entrada não existe no pacote");
+        // A folder wearing the entry's name is not an entry.
+        let folder = package(Some(bundled.as_bytes()));
+        std::fs::create_dir_all(folder.path().join("bin/app.exe")).unwrap();
+        assert_eq!(validate_package(folder.path(), &expected).unwrap_err(), "Ponto de entrada fora do pacote");
+        let whole = package(Some(bundled.as_bytes()));
+        std::fs::create_dir_all(whole.path().join("bin")).unwrap();
+        std::fs::write(whole.path().join("bin/app.exe"), b"app").unwrap();
+        let target = validate_package(whole.path(), &expected).unwrap();
+        assert_eq!(target.file_name().unwrap(), "app.exe");
+        assert!(target.starts_with(dunce::canonicalize(whole.path()).unwrap()));
+    }
+}
