@@ -193,5 +193,4 @@ mod tests {
             assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("app.ron"));
         }
     }
-
 }
