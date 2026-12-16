@@ -341,12 +341,9 @@ mod tests {
             assert_eq!(serde_json::to_string(&origin).unwrap(), saved);
             assert_eq!(serde_json::from_str::<Origin>(saved).unwrap(), origin);
         }
-        for (source, saved) in [
-            (Source::Feed, "\"Feed\""),
-            (Source::GitHubApi, "\"GitHubApi\""),
-            (Source::GitHubPages, "\"GitHubPages\""),
-            (Source::Cache, "\"Cache\""),
-        ] {
+        for (source, saved) in
+            [(Source::Feed, "\"Feed\""), (Source::GitHubApi, "\"GitHubApi\""), (Source::GitHubPages, "\"GitHubPages\""), (Source::Cache, "\"Cache\"")]
+        {
             assert_eq!(serde_json::to_string(&source).unwrap(), saved);
             assert_eq!(serde_json::from_str::<Source>(saved).unwrap(), source);
         }
