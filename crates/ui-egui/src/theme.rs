@@ -377,3 +377,175 @@ pub fn cjk_font_loaded(lang: Lang) -> bool {
 pub fn cjk_font_available(lang: Lang) -> bool {
     cjk_font(lang).is_some()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app() -> xiri_launcher_core::xiri::AppInfo {
+        xiri_launcher_core::xiri::AppInfo {
+            id: "app".into(),
+            name: "App".into(),
+            tagline: String::new(),
+            repo: "owner/app".into(),
+            color: [1, 2, 3],
+            ink_light: [10, 20, 30],
+            ink_dark: [200, 210, 220],
+            default_branch: String::new(),
+            manifest: None,
+            manifest_error: None,
+        }
+    }
+
+    #[test]
+    fn theme_choice_defaults_to_system_and_round_trips_by_name() {
+        assert_eq!(ThemeChoice::default(), ThemeChoice::System);
+        assert_eq!(ThemeChoice::ALL, [ThemeChoice::System, ThemeChoice::Dark, ThemeChoice::Light]);
+        // Settings files store the variant name; renaming one would reset saved choices.
+        for (choice, saved) in [(ThemeChoice::System, "\"System\""), (ThemeChoice::Dark, "\"Dark\""), (ThemeChoice::Light, "\"Light\"")] {
+            assert_eq!(serde_json::to_string(&choice).unwrap(), saved);
+            assert_eq!(serde_json::from_str::<ThemeChoice>(saved).unwrap(), choice);
+        }
+        assert!(serde_json::from_str::<ThemeChoice>("\"Auto\"").is_err());
+    }
+
+    #[test]
+    fn theme_choice_labels_are_distinct() {
+        let labels: Vec<_> = ThemeChoice::ALL.iter().map(|c| c.label()).collect();
+        assert!(labels.iter().all(|l| !l.is_empty()));
+        assert_ne!(labels[0], labels[1]);
+        assert_ne!(labels[1], labels[2]);
+        assert_ne!(labels[0], labels[2]);
+    }
+
+    #[test]
+    fn dark_and_light_tokens_are_opposites_with_one_accent() {
+        let (d, l) = (Tokens::DARK, Tokens::LIGHT);
+        assert!(d.dark);
+        assert!(!l.dark);
+        // The light background is the dark ink and vice versa, so the two appearances read as
+        // the same site inverted rather than two unrelated palettes.
+        assert_eq!(l.bg, d.ink);
+        assert_eq!(d.invert_bg, d.ink_strong);
+        assert_eq!(l.invert_bg, l.ink);
+        assert_eq!(l.invert_fg, l.bg);
+        assert_eq!(d.accent, l.accent);
+        assert_ne!(d.accent_ink, l.accent_ink);
+        assert_ne!(d.good, l.good);
+        assert_ne!(d.warn, l.warn);
+        assert_ne!(d.bad, l.bad);
+        for t in [d, l] {
+            assert_eq!(t.bg.a(), 255);
+            assert_eq!(t.sunken.a(), 255);
+            assert_eq!(t.ink.a(), 255);
+            assert_eq!(t.ink_strong.a(), 255);
+            assert_ne!(t.bg, t.sunken);
+            assert_ne!(t.ink, t.bg);
+        }
+    }
+
+    #[test]
+    fn translucent_tokens_fade_in_order() {
+        for t in [Tokens::DARK, Tokens::LIGHT] {
+            // Secondary text, then tertiary, then hairlines: each step fainter than the last,
+            // and the strong rule stronger than the hairline it pairs with.
+            assert!(t.muted.a() > t.faint.a(), "muted {} faint {}", t.muted.a(), t.faint.a());
+            assert!(t.faint.a() > t.line.a());
+            assert!(t.line_strong.a() > t.line.a());
+            assert!(t.line.a() > 0);
+            assert!(t.muted.a() < 255);
+            // All four are the ink at an alpha, not separate hues.
+            assert_eq!(t.muted.r() > 0, t.ink.r() > 0);
+        }
+        assert_eq!(Tokens::DARK.hairline(), Stroke::new(1.0, Tokens::DARK.line));
+        assert_eq!(Tokens::LIGHT.hairline().color, Tokens::LIGHT.line);
+    }
+
+    #[test]
+    fn app_ink_picks_the_appearances_ink() {
+        let app = app();
+        assert_eq!(Tokens::DARK.app_ink(&app), rgb([200, 210, 220]));
+        assert_eq!(Tokens::LIGHT.app_ink(&app), rgb([10, 20, 30]));
+        assert_eq!(rgb([0, 128, 255]), Color32::from_rgb(0, 128, 255));
+        assert_eq!(rgb([0, 128, 255]).a(), 255);
+    }
+
+    #[test]
+    fn tint_clamps_alpha_and_keeps_the_hue() {
+        let red = Color32::from_rgb(255, 0, 0);
+        assert_eq!(tint(red, 1.0), red);
+        assert_eq!(tint(red, 2.0), red);
+        assert_eq!(tint(red, 0.0), Color32::TRANSPARENT);
+        assert_eq!(tint(red, -1.0), Color32::TRANSPARENT);
+        let half = tint(red, 0.5);
+        assert_eq!(half.a(), 128);
+        assert!((127..=128).contains(&half.r()));
+        assert_eq!((half.g(), half.b()), (0, 0));
+        // A NaN alpha washes out to transparent instead of panicking.
+        assert_eq!(tint(red, f32::NAN), Color32::TRANSPARENT);
+    }
+
+    #[test]
+    fn scrim_shadow_and_backdrop_scale_with_appearance() {
+        assert_eq!(scrim(&Tokens::DARK, 0.0), Color32::TRANSPARENT);
+        assert_eq!(scrim(&Tokens::DARK, 1.0).a(), 170);
+        assert_eq!(scrim(&Tokens::LIGHT, 1.0).a(), 105);
+        assert_eq!(scrim(&Tokens::DARK, 0.5).a(), 85);
+        assert!((52..=53).contains(&scrim(&Tokens::LIGHT, 0.5).a()));
+        // Past either end clamps instead of wrapping the alpha byte.
+        assert_eq!(scrim(&Tokens::DARK, 4.0).a(), 170);
+        assert_eq!(scrim(&Tokens::DARK, -4.0).a(), 0);
+        assert_eq!(scrim(&Tokens::DARK, f32::NAN).a(), 0);
+        let (dark, light) = (shadow(&Tokens::DARK), shadow(&Tokens::LIGHT));
+        assert_eq!((dark.offset, dark.blur, dark.spread), ([0, 8], 24, 0));
+        assert_eq!((light.offset, light.blur, light.spread), ([0, 8], 24, 0));
+        assert_eq!(dark.color.a(), 140);
+        assert_eq!(light.color.a(), 36);
+        // Pictures are judged on black in both appearances.
+        assert_eq!(backdrop().a(), 232);
+        assert_eq!(backdrop_panel().a(), 14);
+        assert_eq!(backdrop_ink(0), Color32::TRANSPARENT);
+        assert_eq!(backdrop_ink(255), Color32::WHITE);
+    }
+
+    #[test]
+    fn visuals_come_from_the_tokens_with_hard_edges() {
+        for t in [Tokens::DARK, Tokens::LIGHT] {
+            let v = visuals(&t);
+            assert_eq!(v.dark_mode, t.dark);
+            assert_eq!(v.panel_fill, t.bg);
+            assert_eq!(v.window_fill, t.bg);
+            assert_eq!(v.extreme_bg_color, t.sunken);
+            assert_eq!(v.text_edit_bg_color, Some(t.sunken));
+            assert_eq!(v.override_text_color, Some(t.ink));
+            assert_eq!(v.hyperlink_color, t.accent_ink);
+            assert_eq!(v.selection.bg_fill, t.accent);
+            assert_eq!(v.warn_fg_color, t.warn);
+            assert_eq!(v.error_fg_color, t.bad);
+            assert_eq!(v.window_corner_radius, CornerRadius::ZERO);
+            assert_eq!(v.menu_corner_radius, CornerRadius::ZERO);
+            assert_eq!(v.window_shadow, shadow(&t));
+            assert_eq!(v.widgets.inactive.bg_fill, t.bg);
+            assert_eq!(v.widgets.inactive.fg_stroke.color, t.ink);
+            assert_eq!(v.widgets.noninteractive.fg_stroke.color, t.muted);
+            assert_eq!(v.widgets.hovered.bg_fill, t.sunken);
+            assert_eq!(v.widgets.hovered.fg_stroke.color, t.ink_strong);
+            for w in [&v.widgets.noninteractive, &v.widgets.inactive, &v.widgets.hovered, &v.widgets.active, &v.widgets.open] {
+                assert_eq!(w.corner_radius, CornerRadius::ZERO);
+                assert!(w.expansion.abs() < f32::EPSILON);
+                assert!((w.bg_stroke.width - 1.0).abs() < f32::EPSILON);
+            }
+        }
+    }
+
+    #[test]
+    fn font_families_are_the_registered_names() {
+        // install_fonts registers faces under these families; a rename on one side only would
+        // silently fall back to egui's default font.
+        assert_eq!(medium(), FontFamily::Name("medium".into()));
+        assert_eq!(semibold(), FontFamily::Name("semibold".into()));
+        assert_eq!(display(), FontFamily::Name("display".into()));
+        assert_eq!(mono(), FontFamily::Name("mono".into()));
+        assert_eq!(mono_bold(), FontFamily::Name("mono-bold".into()));
+    }
+}
