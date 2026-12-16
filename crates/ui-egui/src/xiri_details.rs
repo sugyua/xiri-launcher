@@ -19,7 +19,7 @@ impl LauncherUi {
             ui.set_max_height(size.y);
             crate::sheet::hero(ui, Some(crate::icons::artcraft_mark()), &entry.app.name, &entry.app.tagline, |ui| {
                 if widgets::button(ui, tl!("Close"), Kind::Secondary, 80.0).clicked() {
-                    close = false; // MUTAÇÃO TEMPORÁRIA p/ prova negativa (revertida antes do merge)
+                    close = true;
                 }
             });
             egui::Frame::new().inner_margin(theme::PAD as i8).show(ui, |ui| {
