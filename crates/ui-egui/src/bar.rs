@@ -87,3 +87,88 @@ pub fn refresh_button(ui: &mut Ui, tip: &str, busy: bool) -> egui::Response {
     let resp = resp.on_hover_text(tip);
     if busy { resp } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand) }
 }
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    use super::*;
+
+    #[test]
+    fn view_toggle_is_two_adjacent_squares_and_clicking_switches() {
+        let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
+            |ui, view: &mut ViewMode| view_toggle(ui, view, ["Cards", "Table"]),
+            ViewMode::Grid,
+        );
+        h.run_steps(2);
+        let cards = h.get_by_label("Cards").rect();
+        let table = h.get_by_label("Table").rect();
+        assert_eq!((cards.width(), cards.height()), (theme::CONTROL_H, theme::CONTROL_H));
+        assert_eq!((table.width(), table.height()), (theme::CONTROL_H, theme::CONTROL_H));
+        // One hairline box: grid first, table flush against it, same row.
+        assert_eq!(table.left(), cards.right());
+        assert_eq!(table.top(), cards.top());
+
+        h.get_by_label("Table").click();
+        h.run_steps(2);
+        assert_eq!(*h.state(), ViewMode::Table);
+        // Clicking the chosen view again keeps it.
+        h.get_by_label("Table").click();
+        h.run_steps(2);
+        assert_eq!(*h.state(), ViewMode::Table);
+        h.get_by_label("Cards").click();
+        h.run_steps(2);
+        assert_eq!(*h.state(), ViewMode::Grid);
+    }
+
+    #[test]
+    fn view_toggle_reads_grid_then_table_even_right_to_left() {
+        let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
+            |ui, view: &mut ViewMode| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| view_toggle(ui, view, ["Cards", "Table"]));
+            },
+            ViewMode::Grid,
+        );
+        h.run_steps(2);
+        let cards = h.get_by_label("Cards").rect();
+        let table = h.get_by_label("Table").rect();
+        assert!(cards.left() < table.left(), "grid still reads first: {cards:?} {table:?}");
+        assert_eq!(table.left(), cards.right());
+        h.get_by_label("Table").click();
+        h.run_steps(2);
+        assert_eq!(*h.state(), ViewMode::Table);
+    }
+
+    #[test]
+    fn refresh_button_reports_clicks_only_when_not_busy() {
+        // (busy, clicks reported to the caller)
+        let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
+            |ui, state: &mut (bool, u32)| {
+                if refresh_button(ui, "Refresh", state.0).clicked() {
+                    state.1 += 1;
+                }
+            },
+            (false, 0),
+        );
+        h.run_steps(2);
+        let rect = h.get_by_label("Refresh").rect();
+        assert_eq!((rect.width(), rect.height()), (theme::CONTROL_H, theme::CONTROL_H));
+        h.get_by_label("Refresh").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1, 1);
+
+        // While busy it shows the spinner and ignores clicks.
+        h.state_mut().0 = true;
+        h.run_steps(2);
+        h.get_by_label("Refresh").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1, 1);
+
+        h.state_mut().0 = false;
+        h.run_steps(2);
+        h.get_by_label("Refresh").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1, 2);
+    }
+}
