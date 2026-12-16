@@ -206,9 +206,7 @@ impl FeedRelease {
         // normalise the same way) climb out, and shell metacharacters must not reach
         // the system opener. Anything doubtful falls back to the tag page.
         let page_ok = self.html_url.strip_prefix(&releases_page).is_some_and(|rest| {
-            !rest.contains(['?', '#', '\\'])
-                && !rest.split('/').any(|seg| seg == "." || seg == "..")
-                && release::safe_web_link(&self.html_url)
+            !rest.contains(['?', '#', '\\']) && !rest.split('/').any(|seg| seg == "." || seg == "..") && release::safe_web_link(&self.html_url)
         });
         Some(Release {
             version: Some(version),
@@ -723,12 +721,8 @@ mod tests {
 
     #[test]
     fn renames_and_notices_are_capped_and_bounded() {
-        let app_renames: Vec<String> = (0..30)
-            .map(|i| format!(r#"{{"old_name_lower":"old{i}","new_name_lower":"new{i}"}}"#))
-            .collect();
-        let repo_renames: Vec<String> = (0..30)
-            .map(|i| format!(r#"{{"old_name":"storytold/r{i}","new_name":"storytold/s{i}"}}"#))
-            .collect();
+        let app_renames: Vec<String> = (0..30).map(|i| format!(r#"{{"old_name_lower":"old{i}","new_name_lower":"new{i}"}}"#)).collect();
+        let repo_renames: Vec<String> = (0..30).map(|i| format!(r#"{{"old_name":"storytold/r{i}","new_name":"storytold/s{i}"}}"#)).collect();
         let notices: Vec<String> = (0..30).map(|i| format!(r#"{{"title":"n{i}"}}"#)).collect();
         let json = format!(
             r#"{{"app_renames":[{}],"repo_renames":[{}],"important_notices":{{"announcements":[{}],"alerts":[{}]}}}}"#,
@@ -745,8 +739,10 @@ mod tests {
         assert_eq!(feed.announcements.len(), 2 * MAX_NOTICES);
         // Oversized rename names are dropped, not stored.
         let long = "x".repeat(81);
-        let json = format!(r#"{{"app_renames":[{{"old_name_lower":"{long}","new_name_lower":"new"}}],
-            "repo_renames":[{{"old_name":"storytold/{long}{long}","new_name":"storytold/new"}}]}}"#);
+        let json = format!(
+            r#"{{"app_renames":[{{"old_name_lower":"{long}","new_name_lower":"new"}}],
+            "repo_renames":[{{"old_name":"storytold/{long}{long}","new_name":"storytold/new"}}]}}"#
+        );
         let feed = Feed::parse(&json).unwrap();
         assert!(feed.app_renames.is_empty() && feed.repo_renames.is_empty());
         // A huge title / bogus created_at cannot bloat the persisted notice id.
