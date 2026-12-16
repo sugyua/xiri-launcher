@@ -112,10 +112,7 @@ ID_LIKE=debian
         // with no `=` at all and an unknown key: only ID and ID_LIKE survive,
         // lower-cased.
         let text = "  # a comment with = inside\nID = \"Fedora\" \nID_LIKE=  'RHEL   CentOS fedora' \nVERSION_ID=40\nBROKEN LINE\n";
-        assert_eq!(
-            parse_os_release(text),
-            OsRelease { id: "fedora".into(), id_like: vec!["rhel".into(), "centos".into(), "fedora".into()] }
-        );
+        assert_eq!(parse_os_release(text), OsRelease { id: "fedora".into(), id_like: vec!["rhel".into(), "centos".into(), "fedora".into()] });
         // Tabs separate ID_LIKE entries just like spaces, and CRLF files parse.
         assert_eq!(parse_os_release("ID=linuxmint\r\nID_LIKE=\"ubuntu\tdebian\"\r\n").id_like, vec!["ubuntu", "debian"]);
         // A repeated key keeps the last value, and an empty ID_LIKE clears it.
