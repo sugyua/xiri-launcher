@@ -130,7 +130,7 @@ impl Settings {
 
     /// Clear saved catalog filters whose controls were removed from the toolbar.
     pub fn migrate(&mut self) {
-        if !matches!(self.filter, Filter::All | Filter::Hidden) {
+        if !matches!(self.filter, Filter::All) {
             self.filter = Filter::All;
         }
     }
