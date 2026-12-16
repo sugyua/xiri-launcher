@@ -179,3 +179,114 @@ impl ReleaseSource for GitHubSource {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release(tag: &str) -> Release {
+        Release {
+            tag: tag.into(),
+            version: None,
+            name: tag.into(),
+            published_at: None,
+            html_url: String::new(),
+            notes: String::new(),
+            prerelease: false,
+            assets: vec![],
+        }
+    }
+
+    fn entry(release: Option<Release>, prereleases: bool) -> Entry {
+        Entry { etag: Some("\"abc\"".into()), release, prereleases, fetched_at: 42 }
+    }
+
+    fn source(dir: &tempfile::TempDir) -> GitHubSource {
+        GitHubSource::new(Http::new().unwrap(), dir.path().join("releases.json"))
+    }
+
+    #[test]
+    fn cached_is_empty_until_stored_and_filters_by_prereleases() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = source(&dir);
+        assert_eq!(s.cached("sugyua/destinia", false), None);
+        s.store("sugyua/destinia", entry(Some(release("v1.0.0")), false));
+        assert_eq!(s.cached("sugyua/destinia", false), Some(LatestRelease::Found(release("v1.0.0"))));
+        // An answer fetched without prereleases must not serve a prerelease check, or vice versa.
+        assert_eq!(s.cached("sugyua/destinia", true), None);
+        assert_eq!(s.cached("sugyua/outro", false), None);
+    }
+
+    #[test]
+    fn cached_no_releases_is_an_answer_not_a_miss() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = source(&dir);
+        s.store("sugyua/sem-release", entry(None, true));
+        assert_eq!(s.cached("sugyua/sem-release", true), Some(LatestRelease::None));
+        assert_eq!(s.cached("sugyua/sem-release", false), None);
+    }
+
+    #[test]
+    fn storing_replaces_the_previous_entry_for_the_same_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = source(&dir);
+        s.store("sugyua/destinia", entry(Some(release("v1.0.0")), false));
+        s.store("sugyua/destinia", entry(Some(release("v2.0.0")), false));
+        assert_eq!(s.cached("sugyua/destinia", false), Some(LatestRelease::Found(release("v2.0.0"))));
+    }
+
+    #[test]
+    fn save_and_reload_round_trips_entries_with_etags() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = source(&dir);
+        s.store("sugyua/destinia", entry(Some(release("v1.0.0")), false));
+        s.store("sugyua/sem-release", entry(None, true));
+        s.save();
+        let reloaded = source(&dir);
+        assert_eq!(reloaded.cached("sugyua/destinia", false), Some(LatestRelease::Found(release("v1.0.0"))));
+        assert_eq!(reloaded.cached("sugyua/sem-release", true), Some(LatestRelease::None));
+        assert_eq!(reloaded.entry("sugyua/destinia", false).unwrap().etag.as_deref(), Some("\"abc\""));
+    }
+
+    #[test]
+    fn a_garbage_or_partial_cache_file_starts_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("releases.json");
+        std::fs::write(&path, b"{not json").unwrap();
+        assert_eq!(source(&dir).cached("sugyua/destinia", false), None);
+        // An entry from an older format (missing fields) must not half-load.
+        std::fs::write(&path, br#"{"entries":{"sugyua/destinia":{"etag":null,"release":null}}}"#).unwrap();
+        assert_eq!(source(&dir).cached("sugyua/destinia", false), None);
+    }
+
+    #[test]
+    fn rate_limit_window_only_counts_while_it_is_in_the_future() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = source(&dir);
+        assert_eq!(s.rate_limited_until(), None);
+        assert!(!s.limited());
+        *s.limited_until.lock().unwrap() = Some(crate::now() - 60);
+        assert_eq!(s.rate_limited_until(), None);
+        assert!(!s.limited());
+        let until = crate::now() + 3600;
+        *s.limited_until.lock().unwrap() = Some(until);
+        assert_eq!(s.rate_limited_until(), Some(until));
+        assert!(s.limited());
+    }
+
+    #[test]
+    fn latest_while_rate_limited_answers_from_cache_without_the_network() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = source(&dir);
+        *s.limited_until.lock().unwrap() = Some(crate::now() + 3600);
+        // Prerelease checks have no quota-free fallback, so a rate limit plus an
+        // empty cache is a failure answer, never a network call.
+        let answer = s.latest("sugyua/destinia", true);
+        assert_eq!(answer.source, Source::Cache);
+        assert_eq!(answer.latest, LatestRelease::Failed("GitHub's request limit was reached".into()));
+        s.store("sugyua/destinia", entry(Some(release("v1.0.0")), true));
+        let answer = s.latest("sugyua/destinia", true);
+        assert_eq!(answer.source, Source::Cache);
+        assert_eq!(answer.latest, LatestRelease::Found(release("v1.0.0")));
+    }
+}
