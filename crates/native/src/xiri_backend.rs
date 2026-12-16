@@ -772,9 +772,9 @@ mod tests {
         assert!(launch(&shared, "sensor-panel").unwrap_err().contains("Arquivo não encontrado"));
         assert!(!shared.busy("sensor-panel"));
         #[cfg(unix)]
-        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         #[cfg(windows)]
-        let mut child = std::process::Command::new("cmd").args(["/C", "ping -n 30 127.0.0.1"]).spawn().unwrap();
+        let child = std::process::Command::new("cmd").args(["/C", "ping -n 30 127.0.0.1"]).spawn().unwrap();
         let target = dir.path().join("app.exe");
         std::fs::write(&target, b"fixture").unwrap();
         shared.installed.lock().unwrap().insert("sensor-panel".into(), local(&target));
@@ -807,6 +807,7 @@ mod tests {
     #[test]
     fn run_job_rejects_invalid_ids_and_duplicates_without_spawning() {
         let dir = tempfile::tempdir().unwrap();
+        let empty_root = shared(Path::new(""));
         let shared = shared(dir.path());
         backend(&shared).run_job("a/b".into(), |_, _, _| Ok("nunca".into()));
         {
@@ -816,7 +817,6 @@ mod tests {
         shared.jobs.lock().unwrap().insert("sensor-panel".into(), Arc::new(Stop::default()));
         backend(&shared).run_job("sensor-panel".into(), |_, _, _| Ok("nunca".into()));
         assert_eq!(shared.events.lock().unwrap().len(), 1);
-        let empty_root = shared(Path::new(""));
         backend(&empty_root).run_job("sensor-panel".into(), |_, _, _| Ok("nunca".into()));
         assert!(matches!(&empty_root.events.lock().unwrap()[0], Event::JobFinished { result: Err(_), .. }));
     }
@@ -897,6 +897,8 @@ mod tests {
     #[test]
     fn busy_guards_skip_destinia_xiri_and_catalog_checks() {
         let dir = tempfile::tempdir().unwrap();
+        let empty_root = shared(Path::new(""));
+        let empty_backend = backend(&empty_root);
         let shared = shared(dir.path());
         shared.destinia_busy.store(true, Ordering::SeqCst);
         shared.xiri_busy.store(true, Ordering::SeqCst);
@@ -908,8 +910,7 @@ mod tests {
         backend.install_destinia("pasta".into(), "v1".into());
         backend.update_xiri();
         assert!(shared.events.lock().unwrap().is_empty());
-        let empty_root = shared(Path::new(""));
-        backend(&empty_root).check();
+        empty_backend.check();
         assert!(empty_root.events.lock().unwrap().is_empty());
     }
     #[test]
