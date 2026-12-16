@@ -15,7 +15,7 @@ pub fn extract_verified<R: Read + Seek>(reader: R, destination: &Path) -> Result
         let file = zip.by_index(index).map_err(|e| e.to_string())?;
         let raw_name = file.name().map_err(|e| e.to_string())?;
         let name = raw_name.trim_end_matches('/');
-        if !valid_entry_path(name) || !names.insert(name.to_lowercase()) {
+        if !valid_entry_path(name) || !names.insert(name.to_lowercase()) || file.is_symlink() {
             return Err("ZIP contém caminho inválido, link ou nomes conflitantes".into());
         }
         total = total.checked_add(file.size()).ok_or("Tamanho inválido")?;
