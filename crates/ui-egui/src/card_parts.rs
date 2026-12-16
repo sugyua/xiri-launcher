@@ -37,3 +37,94 @@ pub(crate) fn blurb(ui: &mut Ui, text: &str, color: Color32, rows: usize) {
     // Not selectable, so a click on the text still opens the app's page.
     ui.add(egui::Label::new(job).selectable(false));
 }
+
+#[cfg(test)]
+mod tests {
+    use xiri_launcher_core::protocol::LatestRelease;
+    use xiri_launcher_core::status::InstallSource;
+    use xiri_launcher_core::xiri::AppInfo;
+    use xiri_launcher_core::{Installed, Release, version};
+
+    use super::*;
+
+    fn entry(installed: Option<Option<&str>>, latest: Option<LatestRelease>) -> AppEntry {
+        let mut e = AppEntry::new(AppInfo {
+            id: "app".into(),
+            name: "App".into(),
+            tagline: String::new(),
+            repo: "owner/app".into(),
+            color: [0; 3],
+            ink_light: [0; 3],
+            ink_dark: [0; 3],
+            default_branch: "main".into(),
+            manifest: None,
+            manifest_error: None,
+        });
+        e.installed = installed.map(|v| Installed {
+            version: v.and_then(version::parse),
+            source: InstallSource::Launcher,
+            location: String::new(),
+            package: None,
+        });
+        e.latest = latest;
+        e
+    }
+
+    fn found(tag: &str, published_at: Option<i64>) -> Option<LatestRelease> {
+        Some(LatestRelease::Found(Release { tag: tag.into(), version: version::parse(tag), published_at, ..Release::default() }))
+    }
+
+    #[test]
+    fn strip_version_shows_the_jump_only_when_an_update_waits_with_both_versions() {
+        let e = entry(Some(Some("0.4.0")), found("v0.5.0", None));
+        assert_eq!(strip_version(&e, &AppStatus::UpdateAvailable), "0.4.0 → 0.5.0");
+        // The same entry in any other status shows what is installed, not the jump.
+        for status in [AppStatus::UpToDate, AppStatus::Installed, AppStatus::Available, AppStatus::Checking] {
+            assert_eq!(strip_version(&e, &status), "v0.4.0", "{status:?}");
+        }
+    }
+
+    #[test]
+    fn strip_version_falls_back_to_whichever_version_is_known() {
+        // Update waiting but the latest lookup has not answered: the installed version alone.
+        let e = entry(Some(Some("0.4.0")), None);
+        assert_eq!(strip_version(&e, &AppStatus::UpdateAvailable), "v0.4.0");
+        // Nothing installed yet: the latest release is what the card can promise.
+        let e = entry(None, found("v0.5.0", None));
+        assert_eq!(strip_version(&e, &AppStatus::Available), "v0.5.0");
+        assert_eq!(strip_version(&e, &AppStatus::UpdateAvailable), "v0.5.0");
+        // Installed without a readable version counts as no version, so the latest shows.
+        let e = entry(Some(None), found("v0.5.0", None));
+        assert_eq!(strip_version(&e, &AppStatus::Installed), "v0.5.0");
+        // A tag that is not a version is shown as the tag itself.
+        let e = entry(None, found("beta-2", None));
+        assert_eq!(strip_version(&e, &AppStatus::Available), "vbeta-2");
+    }
+
+    #[test]
+    fn strip_version_is_empty_when_nothing_is_known() {
+        let entries = [
+            entry(None, None),
+            entry(Some(None), None),
+            entry(None, Some(LatestRelease::None)),
+            entry(None, Some(LatestRelease::Failed("offline".into()))),
+        ];
+        for e in entries {
+            for status in [AppStatus::Checking, AppStatus::Available, AppStatus::NoRelease, AppStatus::Unavailable] {
+                assert_eq!(strip_version(&e, &status), "", "{status:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn last_updated_needs_a_found_release_with_a_date() {
+        assert_eq!(last_updated(&entry(None, None)), None);
+        assert_eq!(last_updated(&entry(None, Some(LatestRelease::None))), None);
+        assert_eq!(last_updated(&entry(None, Some(LatestRelease::Failed("offline".into())))), None);
+        assert_eq!(last_updated(&entry(None, found("v0.5.0", None))), None);
+        // 2026-07-01 UTC: mid-year, so no time zone moves it into another year. The wording is
+        // translated, so only the year is asserted.
+        let text = last_updated(&entry(None, found("v0.5.0", Some(1_782_864_000)))).expect("a dated release");
+        assert!(text.contains("2026"), "{text}");
+    }
+}
