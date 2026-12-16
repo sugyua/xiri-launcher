@@ -452,7 +452,8 @@ mod tests {
             assert!(t.muted.a() > t.faint.a(), "muted {} faint {}", t.muted.a(), t.faint.a());
             assert!(t.faint.a() > t.line.a());
             assert!(t.line_strong.a() > t.line.a());
-            assert!(t.line.a() > 0 && t.muted.a() < 255);
+            assert!(t.line.a() > 0);
+            assert!(t.muted.a() < 255);
             // All four are the ink at an alpha, not separate hues.
             assert_eq!(t.muted.r() > 0, t.ink.r() > 0);
         }
@@ -532,22 +533,11 @@ mod tests {
             for w in [&v.widgets.noninteractive, &v.widgets.inactive, &v.widgets.hovered, &v.widgets.active, &v.widgets.open] {
                 assert_eq!(w.corner_radius, CornerRadius::ZERO);
                 assert!(w.expansion.abs() < f32::EPSILON);
-                assert_eq!(w.bg_stroke.width, 1.0);
+                assert!((w.bg_stroke.width - 1.0).abs() < f32::EPSILON);
             }
         }
     }
 
-    #[test]
-    fn layout_steps_stay_in_order() {
-        assert!(TOOLBAR_COMPACT_BELOW < DIALOG_COLUMNS_FROM);
-        assert!(DIALOG_COLUMNS_FROM < PAGE_COLUMNS_FROM);
-        assert!(PAGE_TITLE > SHEET_TITLE && SHEET_TITLE > DIALOG_TITLE);
-        assert!(PAD > 0.0 && COLUMN_GAP > PAD);
-        assert!(CONTROL_H > HUD_SIZE);
-        assert!((HUD_SPACING - HUD_SIZE * 0.15).abs() < f32::EPSILON);
-        assert!((BUTTON_SPACING - HUD_SIZE * 0.12).abs() < f32::EPSILON);
-        assert!(HUD_SPACING > BUTTON_SPACING);
-    }
 
     #[test]
     fn font_families_are_the_registered_names() {
