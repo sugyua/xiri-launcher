@@ -14,7 +14,7 @@ use crate::widgets;
 /// The size of a large dialog: the window less a margin all round, no larger than `max`.
 pub(crate) fn size(ctx: &Context, max: Vec2) -> Vec2 {
     let screen = ctx.content_rect();
-    vec2((screen.width() - 64.0).clamp(1.0, max.x), (screen.height() - 48.0).clamp(1.0, max.y))
+    vec2((screen.width() - 65.0).clamp(1.0, max.x), (screen.height() - 48.0).clamp(1.0, max.y))
 }
 
 /// The modal's frame: no inner margin, so the header can run to the edges.
