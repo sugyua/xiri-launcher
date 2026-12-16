@@ -207,3 +207,157 @@ impl Default for Settings {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn defaults_are_the_first_run_choices() {
+        let s = Settings::default();
+        assert_eq!(s.view, ViewMode::Grid);
+        assert_eq!(s.filter, Filter::All);
+        assert_eq!(s.sort, SortKey::Suite);
+        assert!(!s.sort_descending);
+        assert_eq!(s.theme, ThemeChoice::System);
+        assert_eq!(s.language, Settings::LANGUAGE_AUTO);
+        assert_eq!(s.destinia_folder, None);
+        assert!(s.close_to_tray && s.show_on_current_desktop && s.notify);
+        assert_eq!(s.check_every, CheckEvery::Hour);
+        assert!(!s.auto_update && !s.prereleases);
+        assert_eq!(s.preferred_kinds, default_preferred_kinds());
+        assert!(s.dismissed_notices.is_empty() && s.notified.is_empty() && s.hidden.is_empty() && s.launches.is_empty());
+        assert_eq!(s.last_check, None);
+        assert_eq!(ViewMode::default(), ViewMode::Grid);
+        assert_eq!(Filter::default(), Filter::All);
+        assert_eq!(SortKey::default(), SortKey::Suite);
+    }
+
+    #[test]
+    fn migrate_clears_only_the_removed_toolbar_filters() {
+        for removed in [Filter::Installed, Filter::Updates, Filter::NotInstalled] {
+            let mut s = Settings { filter: removed, notify: false, ..Settings::default() };
+            s.hidden.insert("photocraft".to_string());
+            s.migrate();
+            assert_eq!(s.filter, Filter::All);
+            // Nothing else is touched.
+            assert!(!s.notify);
+            assert!(s.hidden.contains("photocraft"));
+        }
+        for kept in [Filter::All, Filter::Hidden] {
+            let mut s = Settings { filter: kept, ..Settings::default() };
+            s.migrate();
+            assert_eq!(s.filter, kept);
+        }
+    }
+
+    #[test]
+    fn a_first_click_sorts_newest_and_highest_first() {
+        for key in [SortKey::Installed, SortKey::Latest, SortKey::Released, SortKey::Frequent] {
+            assert!(key.starts_descending(), "{key:?}");
+        }
+        for key in [SortKey::Suite, SortKey::Name, SortKey::Status] {
+            assert!(!key.starts_descending(), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn old_check_intervals_now_mean_automatically() {
+        assert_eq!(CheckEvery::ALL, [CheckEvery::Hour, CheckEvery::Never]);
+        for every in [CheckEvery::Hour, CheckEvery::FourHours, CheckEvery::Day] {
+            assert_eq!(every.seconds(), Some(5 * 60));
+            assert_eq!(every.label(), CheckEvery::Hour.label());
+        }
+        assert_eq!(CheckEvery::Never.seconds(), None);
+        assert_ne!(CheckEvery::Never.label(), CheckEvery::Hour.label());
+    }
+
+    #[test]
+    fn values_saved_by_old_versions_still_load() {
+        // The removed toolbar filters and check intervals stay deserializable, and the removed
+        // "Inspired by" sort loads as the suite order.
+        for (saved, filter) in [
+            ("\"All\"", Filter::All),
+            ("\"Installed\"", Filter::Installed),
+            ("\"Updates\"", Filter::Updates),
+            ("\"NotInstalled\"", Filter::NotInstalled),
+            ("\"Hidden\"", Filter::Hidden),
+        ] {
+            assert_eq!(serde_json::from_str::<Filter>(saved).ok(), Some(filter), "{saved}");
+        }
+        assert_eq!(serde_json::from_str::<SortKey>("\"InspiredBy\"").ok(), Some(SortKey::Suite));
+        assert_eq!(serde_json::from_str::<CheckEvery>("\"FourHours\"").ok(), Some(CheckEvery::FourHours));
+        assert_eq!(serde_json::from_str::<CheckEvery>("\"Day\"").ok(), Some(CheckEvery::Day));
+        assert_eq!(serde_json::from_str::<ViewMode>("\"Table\"").ok(), Some(ViewMode::Table));
+    }
+
+    #[test]
+    fn a_partial_settings_file_fills_the_rest_with_defaults() {
+        assert_eq!(serde_json::from_str::<Settings>("{}").ok(), Some(Settings::default()));
+        let loaded = serde_json::from_str::<Settings>(r#"{"notify":false,"filter":"Hidden","sort":"InspiredBy"}"#).ok();
+        let expected = Settings { notify: false, filter: Filter::Hidden, ..Settings::default() };
+        assert_eq!(loaded, Some(expected));
+        // A field from a newer version does not stop the rest from loading.
+        let loaded = serde_json::from_str::<Settings>(r#"{"from_the_future":123,"notify":false}"#).ok();
+        assert_eq!(loaded.map(|s| s.notify), Some(false));
+    }
+
+    #[test]
+    fn settings_round_trip_through_json() {
+        let mut s = Settings {
+            view: ViewMode::Table,
+            filter: Filter::Hidden,
+            sort: SortKey::Frequent,
+            sort_descending: true,
+            language: "pt-BR".to_string(),
+            destinia_folder: Some("D:/Jogos/Destinia".to_string()),
+            close_to_tray: false,
+            show_on_current_desktop: false,
+            check_every: CheckEvery::Never,
+            auto_update: true,
+            notify: false,
+            prereleases: true,
+            preferred_kinds: vec![PackageKind::Flatpak, PackageKind::AppImage],
+            last_check: Some(1_791_500_000),
+            ..Settings::default()
+        };
+        s.dismissed_notices.insert("aviso-1".to_string());
+        s.notified.insert("destinia".to_string(), "0.5.7".to_string());
+        s.hidden.insert("photocraft".to_string());
+        s.launches.insert("destinia".to_string(), 7);
+        let saved = serde_json::to_string(&s).ok();
+        assert_eq!(saved.as_deref().and_then(|text| serde_json::from_str::<Settings>(text).ok()), Some(s));
+    }
+
+    #[test]
+    fn a_language_is_named_in_itself() {
+        assert_eq!(Settings::language_label("en", None), "English");
+        assert_eq!(Settings::language_label("pt-BR", None), "Português (Brasil)");
+        // Codes match case-insensitively, as the registry resolves them.
+        assert_eq!(Settings::language_label("PT-br", None), "Português (Brasil)");
+        // "auto" and an unknown code share the Auto label (translated, so only equality is pinned).
+        assert_eq!(Settings::language_label(Settings::LANGUAGE_AUTO, None), Settings::language_label("xx", None));
+        assert_ne!(Settings::language_label(Settings::LANGUAGE_AUTO, None), "English");
+    }
+
+    #[test]
+    fn a_cjk_language_is_named_in_english_until_its_font_is_installed() {
+        assert_eq!(Settings::language_label("ja", None), "Japanese");
+        assert_eq!(Settings::language_label("ja", Some(Lang::JA)), "Japanese (日本語)");
+        // Another CJK face being installed does not draw this language's name.
+        assert_eq!(Settings::language_label("ja", Some(Lang::ZH_CN)), "Japanese");
+        assert_eq!(Settings::language_label("zh-CN", None), "Simplified Chinese");
+        assert_eq!(Settings::language_label("zh-CN", Some(Lang::ZH_CN)), "Simplified Chinese (简体中文)");
+        // A language that needs no CJK font is unaffected by the installed face.
+        assert_eq!(Settings::language_label("de", Some(Lang::JA)), "Deutsch");
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn flatpak_and_appimage_are_linux_only() {
+        assert!(!is_flatpak_sandbox());
+        assert!(!is_appimage());
+        assert!(default_preferred_kinds().is_empty());
+    }
+}
