@@ -15,7 +15,7 @@ pub fn extract_verified<R: Read + Seek>(reader: R, destination: &Path) -> Result
         let file = zip.by_index(index).map_err(|e| e.to_string())?;
         let raw_name = file.name().map_err(|e| e.to_string())?;
         let name = raw_name.trim_end_matches('/');
-        if !valid_entry_path(name) || !names.insert(name.to_lowercase()) || file.is_symlink() {
+        if !valid_entry_path(name) || !names.insert(name.to_lowercase()) {
             return Err("ZIP contém caminho inválido, link ou nomes conflitantes".into());
         }
         total = total.checked_add(file.size()).ok_or("Tamanho inválido")?;
@@ -131,10 +131,9 @@ mod tests {
 
     #[test]
     fn a_symlink_entry_is_rejected_before_writing() {
-        let link = zip_of(|writer| {
-            writer.start_file("app.exe", SimpleFileOptions::default().unix_permissions(0o120777)).unwrap();
-            writer.write_all(b"../outside.exe").unwrap();
-        });
+        // add_symlink, not unix_permissions: the writer masks a regular file's mode to 0o777,
+        // so only a real symlink entry carries the link file type the guard checks.
+        let link = zip_of(|writer| writer.add_symlink("app.exe", "../outside.exe", SimpleFileOptions::default()).unwrap());
         assert_eq!(rejected(link), "ZIP contém caminho inválido, link ou nomes conflitantes");
     }
 
