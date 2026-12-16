@@ -110,3 +110,200 @@ impl LauncherUi {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use xiri_launcher_core::protocol::{Backend, Capabilities, Command, DestiniaReleaseInfo, Event, JobPhase};
+    use xiri_launcher_core::{Platform, Release, version};
+
+    use crate::app::{Host, LauncherUi};
+    use crate::settings::Settings;
+
+    struct FakeBackend {
+        manage_apps: bool,
+        sent: Rc<RefCell<Vec<Command>>>,
+    }
+
+    impl Backend for FakeBackend {
+        fn catalog(&self) -> Vec<xiri_launcher_core::xiri::AppInfo> {
+            Vec::new()
+        }
+        fn send(&mut self, command: Command) {
+            self.sent.borrow_mut().push(command);
+        }
+        fn poll(&mut self) -> Vec<Event> {
+            Vec::new()
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities { manage_apps: self.manage_apps, reveal_label: "Show", self_update: false }
+        }
+        fn platform(&self) -> Option<Platform> {
+            None
+        }
+        fn now(&self) -> i64 {
+            0
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeHost {
+        pick: Option<String>,
+        picked_from: Vec<Option<String>>,
+    }
+
+    impl Host for FakeHost {
+        fn pick_folder(&mut self, initial: Option<&str>) -> Option<String> {
+            self.picked_from.push(initial.map(str::to_string));
+            self.pick.clone()
+        }
+    }
+
+    struct State {
+        ui: LauncherUi,
+        host: FakeHost,
+        attached: bool,
+        sent: Rc<RefCell<Vec<Command>>>,
+    }
+
+    fn harness(manage_apps: bool, pick: Option<String>) -> Harness<'static, State> {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let ctx = egui::Context::default();
+        let backend = FakeBackend { manage_apps, sent: Rc::clone(&sent) };
+        let ui = LauncherUi::new(&ctx, Box::new(backend), Settings::default());
+        // The first frame only attaches to the harness context (fonts exist from the next frame
+        // on, as in the real shell); the controls draw from the second frame.
+        Harness::builder().with_size(egui::vec2(1200.0, 900.0)).build_ui_state(
+            |ui, state: &mut State| {
+                if state.attached {
+                    state.ui.xiri_update_controls(ui);
+                    state.ui.destinia_controls(ui, &mut state.host);
+                } else {
+                    state.ui.attach(ui.ctx());
+                    state.attached = true;
+                }
+            },
+            State { ui, host: FakeHost { pick, picked_from: Vec::new() }, attached: false, sent },
+        )
+    }
+
+    fn sent(h: &Harness<'static, State>) -> Vec<Command> {
+        h.state().sent.borrow().clone()
+    }
+
+    fn destinia_release() -> DestiniaReleaseInfo {
+        DestiniaReleaseInfo { tag: "v0.17.4-beta".into(), asset: "destinia-windows.zip".into(), size: 123 }
+    }
+
+    #[test]
+    fn without_manage_apps_nothing_is_drawn_or_sent() {
+        let mut h = harness(false, None);
+        h.state_mut().ui.destinia_release = Some(Ok(destinia_release()));
+        h.run_steps(3);
+        assert!(h.query_by_label("Destinia · atualizações").is_none());
+        assert!(h.query_by_label("Verificar atualização do Xiri").is_none());
+        assert!(h.query_by_label("Verificar").is_none());
+        assert!(sent(&h).is_empty());
+    }
+
+    #[test]
+    fn checking_sends_forced_commands_and_marks_destinia_busy() {
+        let mut h = harness(true, None);
+        h.run_steps(3);
+        assert!(h.query_by_label(&format!("Xiri Launcher {}", env!("CARGO_PKG_VERSION"))).is_some());
+        assert!(h.query_by_label("Destinia · atualizações").is_some());
+        // No answer yet and no folder chosen: both say so, and installing is not offered.
+        assert!(h.query_by_label("Consultando Releases públicas do GitHub").is_some());
+        assert!(h.query_by_label("Selecione a pasta que contém VERSION, game, host e host_zoom").is_some());
+        assert!(h.query_by_label("Baixar e instalar atualização").is_none());
+
+        h.get_by_label("Verificar atualização do Xiri").click();
+        h.run_steps(2);
+        assert_eq!(sent(&h), vec![Command::CheckForUpdates { force: true }]);
+
+        h.get_by_label("Verificar").click();
+        h.run_steps(2);
+        assert_eq!(sent(&h), vec![Command::CheckForUpdates { force: true }, Command::DestiniaCheck]);
+        assert!(h.state().ui.destinia_busy);
+        assert!(h.query_by_label("Operação em andamento…").is_some());
+        assert!(h.query_by_label("Verificar").is_none());
+    }
+
+    #[test]
+    fn a_launcher_update_installs_on_click_unless_a_job_is_running() {
+        let mut h = harness(true, None);
+        h.state_mut().ui.launcher_update = Some(Release { tag: "v9.9.9".into(), version: version::parse("v9.9.9"), ..Release::default() });
+        h.run_steps(3);
+        assert!(h.query_by_label("Nova versão: 9.9.9").is_some());
+        assert!(h.query_by_label("Verificar atualização do Xiri").is_none());
+
+        h.get_by_label("Atualizar Xiri Launcher").click();
+        h.run_steps(2);
+        assert_eq!(sent(&h), vec![Command::UpdateLauncher]);
+
+        // While the job runs the phase replaces the button, so it cannot be sent twice.
+        h.state_mut().ui.launcher_job = Some(JobPhase::Verifying);
+        h.run_steps(2);
+        assert!(h.query_by_label("Atualização em andamento: Verifying").is_some());
+        assert!(h.query_by_label("Atualizar Xiri Launcher").is_none());
+        assert_eq!(sent(&h), vec![Command::UpdateLauncher]);
+    }
+
+    #[test]
+    fn destinia_install_needs_the_separate_confirmation() {
+        let mut h = harness(true, None);
+        h.state_mut().ui.destinia_release = Some(Ok(destinia_release()));
+        h.state_mut().ui.settings.destinia_folder = Some("D:/Jogos/Destinia".into());
+        h.run_steps(3);
+        assert!(h.query_by_label("Versão disponível: v0.17.4-beta").is_some());
+        assert!(h.query_by_label("Pasta do jogo: D:/Jogos/Destinia").is_some());
+
+        // The first click only opens the confirmation; cancelling sends nothing.
+        h.get_by_label("Baixar e instalar atualização").click();
+        h.run_steps(2);
+        assert!(h.state().ui.destinia_confirm);
+        assert!(h.query_by_label("Versão a instalar: v0.17.4-beta").is_some());
+        assert!(h.query_by_label("Destino: D:/Jogos/Destinia").is_some());
+        h.get_by_label("Cancelar").click();
+        h.run_steps(2);
+        assert!(!h.state().ui.destinia_confirm);
+        assert!(sent(&h).is_empty());
+
+        h.get_by_label("Baixar e instalar atualização").click();
+        h.run_steps(2);
+        h.get_by_label("Confirmar instalação").click();
+        h.run_steps(2);
+        assert!(!h.state().ui.destinia_confirm);
+        assert!(h.state().ui.destinia_busy);
+        assert_eq!(sent(&h), vec![Command::DestiniaInstall { folder: "D:/Jogos/Destinia".into(), tag: "v0.17.4-beta".into() }]);
+    }
+
+    #[test]
+    fn picking_a_folder_persists_it_and_errors_block_installing() {
+        let mut h = harness(true, Some("E:/DestiniaTeste".into()));
+        h.state_mut().ui.destinia_release = Some(Err("erro único de consulta".into()));
+        h.run_steps(3);
+        assert!(h.query_by_label("erro único de consulta").is_some());
+        assert!(h.query_by_label("Baixar e instalar atualização").is_none());
+
+        h.get_by_label("Escolher pasta").click();
+        h.run_steps(2);
+        assert_eq!(h.state().host.picked_from, vec![None]);
+        assert_eq!(h.state().ui.settings.destinia_folder.as_deref(), Some("E:/DestiniaTeste"));
+        assert!(h.query_by_label("Pasta do jogo: E:/DestiniaTeste").is_some());
+        // A folder alone is not enough: the failed check still blocks installing.
+        assert!(h.query_by_label("Baixar e instalar atualização").is_none());
+
+        // Busy also blocks it, even with a release and a folder ready.
+        h.state_mut().ui.destinia_release = Some(Ok(destinia_release()));
+        h.state_mut().ui.destinia_busy = true;
+        h.run_steps(2);
+        assert!(h.query_by_label("Operação em andamento…").is_some());
+        assert!(h.query_by_label("Baixar e instalar atualização").is_none());
+        assert!(sent(&h).is_empty());
+    }
+}
