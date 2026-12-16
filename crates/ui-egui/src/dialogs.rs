@@ -360,7 +360,7 @@ mod tests {
         )
     }
 
-    fn launcher(h: &mut Harness<'_, State>) -> &mut LauncherUi {
+    fn launcher<'a>(h: &'a mut Harness<'_, State>) -> &'a mut LauncherUi {
         h.state_mut().0.as_mut().unwrap()
     }
 
