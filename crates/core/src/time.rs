@@ -277,5 +277,4 @@ mod tests {
         assert_eq!(ago_kind(i64::MIN, i64::MAX), TimeAgo::Date(i64::MIN));
         assert_eq!(ago_kind(i64::MAX, i64::MIN), TimeAgo::JustNow);
     }
-
 }
