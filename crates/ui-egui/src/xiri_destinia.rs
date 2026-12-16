@@ -67,7 +67,7 @@ impl LauncherUi {
                     && folder.is_some() && !self.destinia_busy
                     && widgets::button(ui, "Baixar e instalar atualização", Kind::Primary, 0.0).clicked()
                 {
-                    self.destinia_confirm = false;
+                    self.destinia_confirm = true;
                 }
             });
             ui.small("O Xiri baixa a Release Windows, valida SHA-256, substitui os arquivos do pacote e mantém arquivos extras e saves. Backup antes de substituir. Feche o jogo.");
@@ -279,10 +279,7 @@ mod tests {
         h.run_steps(2);
         assert!(!h.state().ui.destinia_confirm);
         assert!(h.state().ui.destinia_busy);
-        assert_eq!(
-            sent(&h),
-            vec![Command::DestiniaInstall { folder: "D:/Jogos/Destinia".into(), tag: "v0.17.4-beta".into() }]
-        );
+        assert_eq!(sent(&h), vec![Command::DestiniaInstall { folder: "D:/Jogos/Destinia".into(), tag: "v0.17.4-beta".into() }]);
     }
 
     #[test]
