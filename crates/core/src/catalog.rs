@@ -58,7 +58,7 @@ impl CraftApp {
     }
 
     pub fn by_id(id: &str) -> Option<&'static CraftApp> {
-        SUITE.iter().find(|a| a.id == id)
+        SUITE.iter().find(|a| a.id.eq_ignore_ascii_case(id))
     }
 }
 
