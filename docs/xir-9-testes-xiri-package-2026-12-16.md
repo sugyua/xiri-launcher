@@ -12,8 +12,9 @@ cobriam traversal, colisão de caixa, extração válida e caminho PowerShell.
   e "Conflito entre arquivo e diretório"), pasta duplicada em outra caixa
   (`bin/` × `BIN/`) colide, e pasta + conteúdo extrai normalmente. Toda
   rejeição de preflight é conferida com o destino ainda vazio.
-- `a_symlink_entry_is_rejected_before_writing`: entrada com modo Unix de
-  symlink (0o120777) apontando para fora é rejeitada antes de escrever.
+- `a_symlink_entry_is_rejected_before_writing`: entrada symlink de verdade (`add_symlink`; `unix_permissions(0o120777)`
+  não serve — o writer mascara o modo de arquivo regular para 0o777)
+  apontando para fora é rejeitada antes de escrever.
 - `a_zip_bomb_entry_hits_the_compression_ratio_limit`: 1 MB de zeros em
   deflate bate no teto de razão de compressão de 200x.
 - `extraction_never_overwrites_a_file_already_there`: com `app.exe` já no
