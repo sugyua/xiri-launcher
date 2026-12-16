@@ -113,7 +113,11 @@ pub fn valid_entry_path(path: &str) -> bool {
             && part != ".."
             && !part.ends_with(['.', ' '])
             && !part.chars().any(|c| c.is_control() || "<>\"|?*".contains(c))
-            && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            && !matches!(
+                stem.as_str(),
+                "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "COM\u{b9}" | "COM\u{b2}" | "COM\u{b3}" | "LPT\u{b9}" | "LPT\u{b2}"
+                | "LPT\u{b3}"
+            )
             && !(stem.len() == 4
                 && (stem.starts_with("COM") || stem.starts_with("LPT"))
                 && stem.as_bytes().get(3).is_some_and(|b| b.is_ascii_digit()))
@@ -173,7 +177,7 @@ pub fn catalog(repositories: Vec<Repository>) -> Vec<AppInfo> {
         .into_iter()
         .filter(|r| {
             r.owner.login.eq_ignore_ascii_case(OWNER)
-                && r.full_name == format!("{}/{}", r.owner.login, r.name)
+                && r.full_name.eq_ignore_ascii_case(&format!("{}/{}", r.owner.login, r.name))
                 && !r.fork
                 && !r.archived
                 && !r.private
@@ -422,5 +426,100 @@ mod tests {
         }
         let long = format!("https://objects.githubusercontent.com/{}", "a".repeat(16_384));
         assert!(!trusted_download_url(&long, repo));
+    }
+
+    #[test]
+    fn entry_paths_reject_windows_console_devices_and_superscript_ports() {
+        // Windows also reserves the console devices and the superscript
+        // spellings of COM1-3/LPT1-3, with or without an extension.
+        for path in ["CONIN$", "conout$.txt", "app/CONIN$.exe", "COM\u{b9}", "lpt\u{b2}.txt", "COM0", "LPT0"] {
+            assert!(!valid_entry_path(path), "{path:?}");
+        }
+        for path in ["conin", "conout", "console$", "comin$.txt"] {
+            assert!(valid_entry_path(path), "{path:?}");
+        }
+        assert!(!app("CON", "sugyua/CON").trusted());
+    }
+
+    #[test]
+    fn catalog_accepts_full_name_case_difference_and_excludes_the_launcher() {
+        // GitHub logins and repo names are case-insensitive, so a full_name
+        // whose case differs from the login is still the same owned repo.
+        let mut beta = repo("beta", "Sugyua");
+        beta.full_name = "sugyua/beta".into();
+        let apps = catalog(vec![beta, repo("XIRI-LAUNCHER", OWNER), repo("Sugyua", OWNER)]);
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].repo, "sugyua/beta");
+        assert!(apps[0].trusted());
+        assert_eq!(apps[0].color, [113, 83, 230]);
+    }
+
+    #[test]
+    fn manifest_tolerates_unknown_fields_and_the_exact_size_limit() {
+        let m = parse_manifest(br#"{"schema_version":1,"title":"Painel","future_field":{"x":1}}"#).unwrap();
+        assert_eq!(m.title.as_deref(), Some("Painel"));
+        let mut padded = br#"{"schema_version":1}"#.to_vec();
+        padded.resize(65_536, b' ');
+        assert!(parse_manifest(&padded).is_ok());
+        for bad in [
+            br#"{"schema_version":"1"}"#.as_slice(),
+            br#"{"schema_version":1.0}"#.as_slice(),
+            br#"{"schema_version":1,"visible":null}"#.as_slice(),
+        ] {
+            assert!(parse_manifest(bad).is_err());
+        }
+        // Like the icon, the asset name is fetched as written: ".ZIP" is not ".zip".
+        let upper = br#"{"schema_version":1,"windows":{"asset":"APP.ZIP","entry":{"kind":"exe","path":"app.exe"}}}"#;
+        assert!(parse_manifest(upper).is_err());
+    }
+
+    #[test]
+    fn package_asset_without_windows_package_or_with_duplicates() {
+        let asset = |name: &str| Asset { name: name.into(), size: 0, url: String::new(), sha256: None };
+        let mut a = app("destinia", "sugyua/destinia");
+        a.manifest = parse_manifest(br#"{"schema_version":1}"#).ok();
+        let full = Release { assets: vec![asset("app.zip"), asset("SHA256SUMS.txt")], ..Release::default() };
+        assert!(package_asset(&a, &full).is_none());
+        a.manifest = parse_manifest(br#"{"schema_version":1,"windows":{"asset":"app.zip","entry":{"kind":"exe","path":"app.exe"}}}"#).ok();
+        let mut first = asset("app.zip");
+        first.size = 1;
+        let mut second = asset("app.zip");
+        second.size = 2;
+        let dup = Release { assets: vec![first, second, asset("SHA256SUMS.txt")], ..Release::default() };
+        assert_eq!(package_asset(&a, &dup).map(|x| x.size), Some(1));
+    }
+
+    #[test]
+    fn trusted_download_url_cdn_host_must_be_exact() {
+        let repo = "sugyua/sensor-panel";
+        assert!(trusted_download_url("https://release-assets.githubusercontent.com/a?signature=abc#frag", repo));
+        for url in [
+            "https://objects.githubusercontent.com:443/a",
+            "https://user@objects.githubusercontent.com/a",
+            "https://OBJECTS.githubusercontent.com/a",
+            "HTTPS://objects.githubusercontent.com/a",
+            "https://objects.githubusercontent.com\u{7f}/a",
+        ] {
+            assert!(!trusted_download_url(url, repo), "{url}");
+        }
+        let base = "https://objects.githubusercontent.com/";
+        let exact = format!("{base}{}", "a".repeat(16_384 - base.len()));
+        assert_eq!(exact.len(), 16_384);
+        assert!(trusted_download_url(&exact, repo));
+    }
+
+    #[test]
+    fn serde_defaults_fill_optional_fields() {
+        let a: AppInfo = serde_json::from_str(
+            r#"{"id":"a","name":"A","tagline":"","repo":"sugyua/a","color":[1,2,3],"ink_light":[0,0,0],"ink_dark":[255,255,255]}"#,
+        )
+        .unwrap();
+        assert_eq!(a.default_branch, "");
+        assert!(a.manifest.is_none() && a.manifest_error.is_none() && a.trusted());
+        let r: Repository = serde_json::from_str(r#"{"name":"a","full_name":"sugyua/a","owner":{"login":"sugyua"}}"#).unwrap();
+        assert!(!r.fork && !r.archived && !r.private && r.description.is_none());
+        assert_eq!(Category::default(), Category::Program);
+        assert_eq!(serde_json::to_string(&EntryKind::Powershell).unwrap(), "\"powershell\"");
+        assert_eq!(serde_json::from_str::<Category>("\"game\"").unwrap(), Category::Game);
     }
 }
