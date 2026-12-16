@@ -215,8 +215,7 @@ mod tests {
         assert_eq!(old.version, version::parse("0.5.0"));
         assert_eq!(old.package, None);
         // An unreadable version is stored as null, not dropped.
-        let unversioned: Installed =
-            serde_json::from_str(r#"{"version":null,"source":"Binary","location":"/opt/app","package":null}"#).unwrap();
+        let unversioned: Installed = serde_json::from_str(r#"{"version":null,"source":"Binary","location":"/opt/app","package":null}"#).unwrap();
         assert_eq!(unversioned.version, None);
         assert_eq!(unversioned.package, None);
         // A source this build doesn't know is an error, not a guess.
