@@ -135,4 +135,63 @@ mod tests {
         assert!(std::fs::write(dir.file(), "not ron {").is_ok());
         assert_eq!(load::<Settings>(&dir.file(), "settings"), None);
     }
+    #[test]
+    fn saving_over_a_broken_file_replaces_it() {
+        let dir = Scratch::new("settings-over-broken");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        std::fs::write(dir.file(), "not ron {").unwrap();
+        let settings = Settings { notify: false, ..Settings::default() };
+        assert_eq!(save(&dir.file(), "settings", &settings), Ok(()));
+        assert_eq!(load::<Settings>(&dir.file(), "settings"), Some(settings));
+        assert_eq!(RonFile::read(&dir.file()).0.len(), 1);
+    }
+
+    #[test]
+    fn a_missing_key_or_wrong_type_reads_as_nothing() {
+        let dir = Scratch::new("settings-missing-key");
+        let settings = Settings::default();
+        assert_eq!(save(&dir.file(), "settings", &settings), Ok(()));
+        assert_eq!(load::<Settings>(&dir.file(), "window"), None);
+        assert_eq!(load::<u32>(&dir.file(), "settings"), None);
+    }
+
+    #[test]
+    fn saving_one_key_keeps_the_others_and_overwrites_its_own() {
+        let dir = Scratch::new("settings-many-keys");
+        assert_eq!(save(&dir.file(), "count", &1_u32), Ok(()));
+        assert_eq!(save(&dir.file(), "name", &"xiri".to_string()), Ok(()));
+        assert_eq!(save(&dir.file(), "count", &2_u32), Ok(()));
+        assert_eq!(load::<u32>(&dir.file(), "count"), Some(2));
+        assert_eq!(load::<String>(&dir.file(), "name").as_deref(), Some("xiri"));
+    }
+
+    #[test]
+    fn saving_where_a_file_blocks_the_folder_is_an_error() {
+        let dir = Scratch::new("settings-blocked-folder");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let blocker = dir.0.join("blocker");
+        std::fs::write(&blocker, b"a file, not a folder").unwrap();
+        assert!(save(&blocker.join("app.ron"), "settings", &Settings::default()).is_err());
+        assert_eq!(load::<Settings>(&blocker, "settings"), None);
+    }
+
+    #[test]
+    fn removing_a_key_leaves_the_rest() {
+        use eframe::Storage as _;
+        let mut file = RonFile::default();
+        file.set_string("settings", "(notify:true)".to_string());
+        file.set_string("window", "(fullscreen:false)".to_string());
+        file.remove_string("settings");
+        file.remove_string("never-there");
+        assert_eq!(file.get_string("settings"), None);
+        assert_eq!(file.get_string("window").as_deref(), Some("(fullscreen:false)"));
+    }
+
+    #[test]
+    fn the_settings_path_is_eframes_app_ron() {
+        if let Some(path) = path("xiri-launcher-test") {
+            assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("app.ron"));
+        }
+    }
+
 }
