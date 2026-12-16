@@ -68,7 +68,7 @@ pub fn parse_latest(json: &str) -> Result<DestiniaReleaseInfo, String> {
         if zip.size == 0 || zip.size > MAX_ARCHIVE {
             continue;
         }
-        if row.assets.iter().any(|a| a.name == format!("{name}.sha256")) {
+        if row.assets.iter().any(|a| a.name == format!("{name}.sha256") && a.size > 0) {
             return Ok(DestiniaReleaseInfo { tag: row.tag_name, asset: name, size: zip.size });
         }
     }
@@ -85,7 +85,11 @@ pub fn check() -> Result<DestiniaReleaseInfo, String> {
 }
 
 fn release_url(release: &DestiniaReleaseInfo, name: &str) -> Result<String, String> {
-    if asset_name(&release.tag).as_deref() != Some(&release.asset) || release.size == 0 || release.size > MAX_ARCHIVE {
+    if asset_name(&release.tag).as_deref() != Some(&release.asset)
+        || version_from_tag(&release.tag).is_err()
+        || release.size == 0
+        || release.size > MAX_ARCHIVE
+    {
         return Err("Release inválida".into());
     }
     if name != release.asset && name != format!("{}.sha256", release.asset) {
@@ -98,6 +102,7 @@ fn parse_checksum(text: &str, asset: &str) -> Result<String, String> {
     let mut fields = text.split_whitespace();
     let hash = fields.next().ok_or("SHA-256 ausente")?;
     let filename = fields.next().ok_or("Nome de arquivo ausente no checksum")?;
+    let filename = filename.strip_prefix('*').unwrap_or(filename);
     if fields.next().is_some() || filename != asset || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Arquivo SHA-256 inválido ou não corresponde ao pacote".into());
     }
@@ -366,6 +371,89 @@ mod tests {
         assert!(parse_latest(r#"[{"tag_name":"v../evil-beta","assets":[]}]"#).is_err());
         assert!(parse_latest(r#"[{"tag_name":"v0.9.2-beta","draft":true,"assets":[{"name":"destinia-0.9.2-beta-windows-x64.zip","size":1024},{"name":"destinia-0.9.2-beta-windows-x64.zip.sha256"}]}]"#).is_err());
         assert!(parse_checksum(&format!("{}  destinia.zip\n", "a".repeat(64)), "other.zip").is_err());
+    }
+
+    #[test]
+    fn asset_name_and_version_from_tag_boundaries() {
+        assert_eq!(asset_name("v0.9.2-beta").as_deref(), Some("destinia-0.9.2-beta-windows-x64.zip"));
+        assert_eq!(asset_name("v1.2").as_deref(), Some("destinia-1.2-windows-x64.zip"));
+        for tag in ["0.9.2", "v1", "v.1.2", "va.1.2", "v1.2.3_4", "v1.2+build", "v../evil", "v1.2/beta"] {
+            assert!(asset_name(tag).is_none(), "{tag}");
+        }
+        assert!(asset_name(&format!("v1.{}", "2".repeat(62))).is_some());
+        assert!(asset_name(&format!("v1.{}", "2".repeat(63))).is_none());
+
+        assert_eq!(version_from_tag("v0.9.2-beta").unwrap(), "0.9.2");
+        assert_eq!(version_from_tag("v1.2").unwrap(), "1.2");
+        assert_eq!(version_from_tag("v01.02.03").unwrap(), "01.02.03");
+        for tag in ["0.9.2", "v1", "v1.2.3.4", "v1..2", "v1.2-", "v1.2-BETA", "v1.2-beta-beta", "v1.2-rc1"] {
+            assert!(version_from_tag(tag).is_err(), "{tag}");
+        }
+    }
+
+    #[test]
+    fn parse_latest_skips_incomplete_releases_and_accepts_the_size_ceiling() {
+        let base = r#"[{"tag_name":"v0.9.2-beta","assets":[{"name":"destinia-0.9.2-beta-windows-x64.zip","size":1024},{"name":"destinia-0.9.2-beta-windows-x64.zip.sha256","size":100}]}]"#;
+        assert_eq!(parse_latest(base).unwrap().size, 1024);
+        assert!(parse_latest(&base.replace("\"size\":1024", &format!("\"size\":{MAX_ARCHIVE}"))).is_ok());
+        assert!(parse_latest(&base.replace("\"size\":1024", &format!("\"size\":{}", MAX_ARCHIVE + 1))).is_err());
+        assert!(parse_latest(&base.replace("\"size\":1024", "\"size\":0")).is_err());
+        // A published but empty checksum file is just as incomplete as a missing one.
+        assert!(parse_latest(&base.replace("\"size\":100}", "\"size\":0}")).is_err());
+        assert!(parse_latest(&base.replace(".zip.sha256", ".zip.md5")).is_err());
+        for json in ["", "[]", "{}", r#"[{"assets":[]}]"#, "not json"] {
+            assert!(parse_latest(json).is_err(), "{json}");
+        }
+    }
+
+    #[test]
+    fn release_url_only_allows_the_package_and_its_checksum() {
+        let release = DestiniaReleaseInfo { tag: "v0.9.2-beta".into(), asset: "destinia-0.9.2-beta-windows-x64.zip".into(), size: 1024 };
+        assert_eq!(
+            release_url(&release, &release.asset).unwrap(),
+            "https://github.com/sugyua/destinia/releases/download/v0.9.2-beta/destinia-0.9.2-beta-windows-x64.zip"
+        );
+        assert!(release_url(&release, "destinia-0.9.2-beta-windows-x64.zip.sha256").is_ok());
+        for name in ["source.zip", "../destinia-0.9.2-beta-windows-x64.zip", "destinia-0.9.2-beta-windows-x64.zip.sha512"] {
+            assert!(release_url(&release, name).is_err(), "{name}");
+        }
+        let mismatched = DestiniaReleaseInfo { asset: "other.zip".into(), ..release.clone() };
+        assert!(release_url(&mismatched, "other.zip").is_err());
+        let empty = DestiniaReleaseInfo { size: 0, ..release.clone() };
+        assert!(release_url(&empty, &empty.asset).is_err());
+        // A tag that derives a matching asset name but is not a numeric version is still invalid.
+        let invalid = DestiniaReleaseInfo { tag: "v1.2-".into(), asset: "destinia-1.2--windows-x64.zip".into(), size: 1024 };
+        assert!(release_url(&invalid, &invalid.asset).is_err());
+    }
+
+    #[test]
+    fn parse_checksum_accepts_sha256sum_formats_and_rejects_the_rest() {
+        let hash = "a".repeat(64);
+        assert_eq!(parse_checksum(&format!("{hash}  destinia.zip\n"), "destinia.zip").unwrap(), hash);
+        assert_eq!(parse_checksum(&format!("{} *destinia.zip\r\n", hash.to_uppercase()), "destinia.zip").unwrap(), hash);
+        for text in [
+            String::new(),
+            hash.clone(),
+            format!("{hash}  other.zip"),
+            format!("{hash}  destinia.zip extra"),
+            format!("{}  destinia.zip", "a".repeat(63)),
+            format!("{}  destinia.zip", "g".repeat(64)),
+            format!("{hash}  ./destinia.zip"),
+        ] {
+            assert!(parse_checksum(&text, "destinia.zip").is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn digest_matches_known_sha256_vectors() {
+        let dir = tempfile::tempdir().unwrap();
+        let empty = dir.path().join("empty.bin");
+        fs::write(&empty, b"").unwrap();
+        assert_eq!(digest(&empty).unwrap(), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        let abc = dir.path().join("abc.bin");
+        fs::write(&abc, b"abc").unwrap();
+        assert_eq!(digest(&abc).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert!(digest(&dir.path().join("missing.bin")).is_err());
     }
 
     #[cfg(windows)]
