@@ -99,3 +99,113 @@ pub(crate) fn panel(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
     });
     ui.add_space(14.0);
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    /// One frame in a window of `w` x `h`, returning what `f` made of its `Ui`.
+    fn in_window<T>(w: f32, h: f32, f: impl FnOnce(&mut Ui) -> T) -> T {
+        let ctx = Context::default();
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(w, h))), ..Default::default() };
+        let seen = Rc::new(RefCell::new(None));
+        let slot = Rc::clone(&seen);
+        let mut f = Some(f);
+        ctx.run_ui(raw, |ui| {
+            if let Some(f) = f.take() {
+                *slot.borrow_mut() = Some(f(ui));
+            }
+        })
+        .drop_without_applying_deltas();
+        seen.borrow_mut().take().expect("one frame ran")
+    }
+
+    #[test]
+    fn size_is_the_window_less_a_margin_and_never_over_the_max() {
+        // Room to spare: the dialog stops at its max, not at the window.
+        assert_eq!(in_window(2000.0, 1200.0, |ui| size(ui.ctx(), vec2(1100.0, 760.0))), vec2(1100.0, 760.0));
+        // A smaller window: 64 off the width, 48 off the height.
+        assert_eq!(in_window(800.0, 600.0, |ui| size(ui.ctx(), vec2(1100.0, 760.0))), vec2(736.0, 552.0));
+        // Exactly the margins, and below them: still a positive size, never zero or negative.
+        assert_eq!(in_window(64.0, 48.0, |ui| size(ui.ctx(), vec2(1100.0, 760.0))), vec2(1.0, 1.0));
+        assert_eq!(in_window(50.0, 40.0, |ui| size(ui.ctx(), vec2(1100.0, 760.0))), vec2(1.0, 1.0));
+        // The max binds per axis: a wide but short window keeps the full width allowance.
+        assert_eq!(in_window(2000.0, 600.0, |ui| size(ui.ctx(), vec2(1100.0, 760.0))), vec2(1100.0, 552.0));
+    }
+
+    #[test]
+    fn frame_is_the_page_surface_with_a_strong_rule_and_no_inner_margin() {
+        for t in [Tokens::DARK, Tokens::LIGHT] {
+            let f = frame(&t);
+            assert_eq!(f.fill, t.bg);
+            assert_eq!((f.stroke.width, f.stroke.color), (1.0, t.line_strong));
+            // No inner margin, so the header wash runs to the card's edges.
+            assert_eq!((f.inner_margin.left, f.inner_margin.right, f.inner_margin.top, f.inner_margin.bottom), (0, 0, 0, 0));
+            let shadow = theme::shadow(&t);
+            assert_eq!((f.shadow.offset, f.shadow.blur, f.shadow.spread, f.shadow.color), (shadow.offset, shadow.blur, shadow.spread, shadow.color));
+        }
+    }
+
+    #[test]
+    fn columns_are_equal_halves_when_wide_and_stacked_when_not() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let (a, b) = (Rc::clone(&seen), Rc::clone(&seen));
+        in_window(800.0, 600.0, move |ui| {
+            columns(
+                ui,
+                true,
+                20.0,
+                |ui| a.borrow_mut().push(("left", ui.available_width(), ui.cursor().top())),
+                |ui| b.borrow_mut().push(("right", ui.available_width(), ui.cursor().top())),
+            );
+        });
+        let seen = seen.borrow();
+        assert_eq!(seen.len(), 2);
+        assert_eq!((seen[0].0, seen[1].0), ("left", "right"));
+        // (800 - 20 gap) / 2 each, on the same row.
+        assert_eq!((seen[0].1, seen[1].1), (390.0, 390.0));
+        assert_eq!(seen[0].2, seen[1].2);
+        drop(seen);
+
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let (a, b) = (Rc::clone(&seen), Rc::clone(&seen));
+        in_window(800.0, 600.0, move |ui| {
+            columns(
+                ui,
+                false,
+                20.0,
+                |ui| {
+                    a.borrow_mut().push(("left", ui.available_width(), ui.cursor().top()));
+                    ui.label("left body");
+                },
+                |ui| b.borrow_mut().push(("right", ui.available_width(), ui.cursor().top())),
+            );
+        });
+        let seen = seen.borrow();
+        assert_eq!((seen[0].0, seen[1].0), ("left", "right"));
+        // Stacked: each gets the full width, the second below the first.
+        assert_eq!((seen[0].1, seen[1].1), (800.0, 800.0));
+        assert!(seen[1].2 > seen[0].2, "{seen:?}");
+    }
+
+    #[test]
+    fn accent_scroll_paints_the_bar_and_hands_back_the_page_visuals() {
+        let bar = Color32::from_rgb(0x2d, 0x81, 0xff);
+        for t in [Tokens::DARK, Tokens::LIGHT] {
+            let (page, now, bar_width) = in_window(800.0, 600.0, |ui| {
+                let before = ui.visuals().extreme_bg_color;
+                let page = accent_scroll(ui, &t, bar);
+                assert_eq!(page.extreme_bg_color, before, "the returned visuals are the page's own");
+                (page, ui.visuals().clone(), ui.spacing().scroll.bar_width)
+            });
+            assert_eq!(bar_width, 10.0);
+            assert_ne!(now.extreme_bg_color, page.extreme_bg_color);
+            assert_eq!(now.widgets.inactive.bg_fill, bar.gamma_multiply(0.8));
+            assert_eq!(now.widgets.hovered.bg_fill, bar);
+            assert_eq!(now.widgets.active.bg_fill, bar);
+        }
+    }
+}
