@@ -538,7 +538,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn font_families_are_the_registered_names() {
         // install_fonts registers faces under these families; a rename on one side only would
