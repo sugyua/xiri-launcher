@@ -20,7 +20,7 @@ pub fn load<T: serde::de::DeserializeOwned>(path: &Path, key: &str) -> Option<T>
 
 /// Stores `value` under `key`, keeping what else the file holds.
 pub fn save<T: serde::Serialize>(path: &Path, key: &str, value: &T) -> Result<(), String> {
-    let mut file = RonFile::read(path);
+    let mut file = RonFile::default();
     eframe::set_value(&mut file, key, value);
     file.write(path)
 }
