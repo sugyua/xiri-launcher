@@ -108,7 +108,22 @@ pub fn artcraft_mark() -> ImageSource<'static> {
 
 #[cfg(test)]
 mod tests {
-    use super::desaturate;
+    use super::{ARTCRAFT_LOGO_ASPECT, app, app_image, artcraft_logo, artcraft_mark, desaturate, register_icon, social};
+    use egui::ImageSource;
+
+    fn bytes_of(source: Option<ImageSource<'static>>) -> Vec<u8> {
+        match source {
+            Some(ImageSource::Bytes { bytes, .. }) => bytes.as_ref().to_vec(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn png_bytes(width: u32, height: u32) -> Vec<u8> {
+        let picture = image::RgbaImage::from_pixel(width, height, image::Rgba([200, 30, 30, 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        assert!(picture.write_to(&mut out, image::ImageFormat::Png).is_ok());
+        out.into_inner()
+    }
 
     #[test]
     fn grey_pixels_have_no_colour_and_keep_their_alpha() {
@@ -120,5 +135,70 @@ mod tests {
         assert_eq!([px[3], px[7], px[11]], [200, 17, 255]);
         // Pure red is darker than pure white and pure grey stays put.
         assert!(px[0] < 255 && px[8] == 10);
+    }
+
+    #[test]
+    fn desaturate_uses_luminance_and_leaves_a_trailing_partial_pixel_alone() {
+        let mut px = [255, 255, 255, 255, 0, 255, 0, 128, 0, 0, 255, 64, 9, 8];
+        desaturate(&mut px);
+        assert_eq!(&px[..4], &[255_u8, 255, 255, 255][..]);
+        // Pure green: 0.587 * 255 rounds to 150. Pure blue: 0.114 * 255 rounds to 29.
+        assert_eq!(&px[4..8], &[150_u8, 150, 150, 128][..]);
+        assert_eq!(&px[8..12], &[29_u8, 29, 29, 64][..]);
+        assert_eq!(&px[12..], &[9_u8, 8][..]);
+    }
+
+    #[test]
+    fn destinia_gets_its_own_icon_in_any_case_and_everything_else_the_mark() {
+        let destinia = bytes_of(app("destinia"));
+        assert!(!destinia.is_empty());
+        assert_eq!(bytes_of(app("DESTINIA")), destinia);
+        assert_eq!(bytes_of(app("Destinia")), destinia);
+        let fallback = bytes_of(app("outro-app"));
+        assert!(!fallback.is_empty());
+        assert_ne!(fallback, destinia);
+        assert_eq!(bytes_of(app("")), fallback);
+    }
+
+    #[test]
+    fn social_logos_exist_for_the_catalogued_services_only() {
+        for service in ["X", "YouTube", "TikTok", "Instagram", "GitHub", "Discord", "Website", "LinkedIn"] {
+            assert!(!bytes_of(social(service)).is_empty(), "{service}");
+        }
+        assert_ne!(bytes_of(social("X")), bytes_of(social("GitHub")));
+        assert!(social("Mastodon").is_none());
+        assert!(social("x").is_none());
+        assert!(social("").is_none());
+    }
+
+    #[test]
+    fn the_wordmark_switches_with_the_background_and_is_wide() {
+        let dark = bytes_of(Some(artcraft_logo(true)));
+        let light = bytes_of(Some(artcraft_logo(false)));
+        assert!(!dark.is_empty() && !light.is_empty());
+        assert_ne!(dark, light);
+        assert!(ARTCRAFT_LOGO_ASPECT > 8.0 && ARTCRAFT_LOGO_ASPECT < 10.0);
+        assert!(!bytes_of(Some(artcraft_mark())).is_empty());
+    }
+
+    #[test]
+    fn register_icon_rejects_oversized_non_png_and_huge_dimension_icons() {
+        let ctx = egui::Context::default();
+        assert_eq!(register_icon(&ctx, "grande", &vec![0_u8; 512 * 1024 + 1]), Err("Ícone grande demais".to_string()));
+        assert_eq!(register_icon(&ctx, "texto", b"isto nao e uma imagem"), Err("Ícone deve ser PNG".to_string()));
+        assert_eq!(register_icon(&ctx, "vazio", b""), Err("Ícone deve ser PNG".to_string()));
+        assert_eq!(register_icon(&ctx, "largo", &png_bytes(1025, 1)), Err("Dimensões de ícone inválidas".to_string()));
+        assert_eq!(register_icon(&ctx, "alto", &png_bytes(1, 1025)), Err("Dimensões de ícone inválidas".to_string()));
+    }
+
+    #[test]
+    fn a_registered_icon_is_served_in_colour_and_grey() {
+        let ctx = egui::Context::default();
+        assert_eq!(register_icon(&ctx, "meu-app", &png_bytes(2, 2)), Ok(()));
+        assert!(app_image(&ctx, "meu-app", true).is_some());
+        assert!(app_image(&ctx, "meu-app", false).is_some());
+        // An app with no registered icon still gets the bundled fallback, grey included.
+        assert!(app_image(&ctx, "sem-icone", true).is_some());
+        assert!(app_image(&ctx, "sem-icone", false).is_some());
     }
 }
