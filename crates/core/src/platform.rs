@@ -207,6 +207,9 @@ pub fn parse_asset_name(name: &str, stems: &[&str]) -> Option<AssetName> {
     ];
     let (kind, base) = KINDS.iter().find_map(|k| name.strip_suffix(k.suffix()).map(|b| (*k, b)))?;
     for stem in stems {
+        if stem.is_empty() {
+            continue;
+        }
         let Some(rest) = base.strip_prefix(stem).and_then(|r| r.strip_prefix('-')) else { continue };
         // rest = <version>-<os>-<arch>; os and arch never contain '-', versions may.
         let mut parts = rest.rsplitn(3, '-');
@@ -419,5 +422,117 @@ mod tests {
         for kind in [PackageKind::AppImage, PackageKind::Deb, PackageKind::Rpm, PackageKind::ArchPkg, PackageKind::Flatpak, PackageKind::TarGz] {
             assert_eq!(pick_asset(&arm_only_release, &["photocraft"], p_x64, &[kind]), None, "x86_64 must never match an aarch64 asset for {kind:?}");
         }
+    }
+
+    #[test]
+    fn labels_and_kind_lists_cover_every_variant() {
+        assert_eq!(
+            [Os::Windows, Os::MacOs, Os::Linux, Os::FreeBsd].map(Os::label),
+            ["Windows", "macOS", "Linux", "FreeBSD"]
+        );
+        assert_eq!([Arch::X64, Arch::X86, Arch::Arm64, Arch::Riscv64].map(Arch::label), ["x64", "x86", "ARM64", "RISC-V"]);
+        let kinds = [
+            PackageKind::Msi,
+            PackageKind::PortableZip,
+            PackageKind::Dmg,
+            PackageKind::AppImage,
+            PackageKind::Deb,
+            PackageKind::Rpm,
+            PackageKind::ArchPkg,
+            PackageKind::Flatpak,
+            PackageKind::TarGz,
+        ];
+        let labels: Vec<&str> = kinds.iter().map(|k| k.label()).collect();
+        assert_eq!(labels.len(), 9);
+        assert!(labels.iter().all(|l| !l.is_empty()));
+        let mut unique = labels.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 9, "labels must not collide");
+        // macOS hides the architecture; every other OS shows it.
+        assert_eq!(Platform { os: Os::MacOs, arch: Arch::Arm64 }.label(), "macOS");
+        assert_eq!(Platform { os: Os::Windows, arch: Arch::X64 }.label(), "Windows x64");
+        assert_eq!(Platform { os: Os::Linux, arch: Arch::Riscv64 }.label(), "Linux RISC-V");
+        // Default kinds are always a subset of the manual-download kinds.
+        for os in [Os::Windows, Os::MacOs, Os::Linux, Os::FreeBsd] {
+            let p = Platform { os, arch: Arch::X64 };
+            assert!(p.default_kinds().iter().all(|k| p.download_kinds().contains(k)), "{os:?}");
+            assert!(!p.default_kinds().is_empty() && !p.download_kinds().is_empty());
+        }
+        assert_eq!(Platform { os: Os::Linux, arch: Arch::X64 }.download_kinds().len(), 6);
+        assert_eq!(Platform { os: Os::FreeBsd, arch: Arch::X64 }.default_kinds(), &[PackageKind::TarGz][..]);
+    }
+
+    #[test]
+    fn parse_asset_name_boundaries() {
+        // Every shipped suffix parses, with the kind it names.
+        for (name, kind) in [
+            ("app-1.0.0-windows-x64.msi", PackageKind::Msi),
+            ("app-1.0.0-windows-x64-portable.zip", PackageKind::PortableZip),
+            ("app-1.0.0-macos-universal.dmg", PackageKind::Dmg),
+            ("app-1.0.0-linux-x86_64.AppImage", PackageKind::AppImage),
+            ("app-1.0.0-linux-x86_64.deb", PackageKind::Deb),
+            ("app-1.0.0-linux-x86_64.rpm", PackageKind::Rpm),
+            ("app-1.0.0-linux-x86_64.pkg.tar.zst", PackageKind::ArchPkg),
+            ("app-1.0.0-linux-x86_64.flatpak", PackageKind::Flatpak),
+            ("app-1.0.0-linux-x86_64.tar.gz", PackageKind::TarGz),
+        ] {
+            assert_eq!(parse_asset_name(name, &["app"]).map(|n| n.kind), Some(kind), "{name}");
+        }
+        for other in [
+            "-1.0.0-linux-x86_64.tar.gz",        // no stem
+            "app-1.0.0-linux-x86_64.zip",        // plain zip is not a package
+            "app-1.0.0-linux-x86_64.MSI",        // suffixes are exact
+            "app-1.0.0-linux-x86_64.appimage",
+            "app-v1.0.0-linux-x86_64.tar.gz",    // version must start with a digit
+            "app-01.0.0-linux-x86_64.tar.gz",    // leading zeros are not semver
+            "app-1.0-linux.tar.gz",              // missing arch
+            "app--linux-x86_64.tar.gz",          // missing version
+            "other-1.0.0-linux-x86_64.tar.gz",   // wrong stem
+            "app-1.0.0-linux-x86_64.tar.gz.sig",
+            "",
+        ] {
+            assert_eq!(parse_asset_name(other, &["app"]), None, "{other}");
+        }
+        assert_eq!(parse_asset_name("app-1.0.0-linux-x86_64.tar.gz", &[]), None);
+        assert_eq!(parse_asset_name("app-1.0.0-linux-x86_64.tar.gz", &[""]), None);
+        // A hyphenated stem and a pre-release version both survive the split.
+        let n = parse_asset_name("my-app-1.0.0-beta.2-linux-x86_64.tar.gz", &["my-app"]).unwrap();
+        assert_eq!((n.stem.as_str(), n.version.as_str(), n.token.as_str()), ("my-app", "1.0.0-beta.2", "linux-x86_64"));
+        // The first matching stem wins when one is a prefix of the other.
+        let n = parse_asset_name("photocraft-1.0.0-linux-x86_64.tar.gz", &["photo", "photocraft"]).unwrap();
+        assert_eq!(n.stem, "photocraft");
+    }
+
+    #[test]
+    fn pick_asset_preference_and_empty_inputs() {
+        let r = release(PHOTO);
+        // Kind order beats token order: portable x86 is chosen over native MSI when
+        // portable is asked for first and only the x86 portable exists.
+        let r2 = release(&["photocraft-0.5.0-windows-x86-portable.zip", "photocraft-0.5.0-windows-x64.msi"]);
+        let p = Platform { os: Os::Windows, arch: Arch::X64 };
+        assert_eq!(
+            pick_asset(&r2, &["photocraft"], p, &[PackageKind::PortableZip, PackageKind::Msi]).map(|(a, _)| a.name.as_str()),
+            Some("photocraft-0.5.0-windows-x86-portable.zip")
+        );
+        // Empty kinds / empty stems / empty release never pick anything.
+        assert_eq!(pick_asset(&r, &["photocraft"], p, &[]), None);
+        assert_eq!(pick_asset(&r, &[], p, &[PackageKind::Msi]), None);
+        assert_eq!(pick_asset(&release(&[]), &["photocraft"], p, &[PackageKind::Msi]), None);
+        // Unsupported OS/arch pairs have no tokens, so nothing matches.
+        for (os, arch) in [(Os::Windows, Arch::Riscv64), (Os::MacOs, Arch::Riscv64), (Os::Linux, Arch::X86), (Os::FreeBsd, Arch::X86)] {
+            assert_eq!(pick_asset(&r, &["photocraft"], Platform { os, arch }, &[PackageKind::TarGz, PackageKind::Msi, PackageKind::Dmg]), None, "{os:?}/{arch:?}");
+        }
+        // Windows x86 never falls back to x64; Windows ARM prefers arm64, then x64, then x86.
+        let arm = release(&[
+            "photocraft-0.5.0-windows-x86.msi",
+            "photocraft-0.5.0-windows-x64.msi",
+            "photocraft-0.5.0-windows-arm64.msi",
+        ]);
+        let pick = |arch| pick_asset(&arm, &["photocraft"], Platform { os: Os::Windows, arch }, &[PackageKind::Msi]).map(|(a, _)| a.name.clone());
+        assert_eq!(pick(Arch::Arm64).as_deref(), Some("photocraft-0.5.0-windows-arm64.msi"));
+        assert_eq!(pick(Arch::X86).as_deref(), Some("photocraft-0.5.0-windows-x86.msi"));
+        let x64_only = release(&["photocraft-0.5.0-windows-x64.msi"]);
+        assert_eq!(pick_asset(&x64_only, &["photocraft"], Platform { os: Os::Windows, arch: Arch::X86 }, &[PackageKind::Msi]), None);
     }
 }
