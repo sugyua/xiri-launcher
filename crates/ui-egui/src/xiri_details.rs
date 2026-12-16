@@ -133,12 +133,13 @@ mod tests {
         let ui = LauncherUi::new(&ctx, Box::new(FakeBackend { catalog: vec![app(windows)] }), Settings::default());
         // The first frame only attaches to the harness context (fonts exist from the next frame
         // on, as in the real shell); the drawer draws from the second frame.
-        Harness::builder().with_size(egui::vec2(1200.0, 900.0)).build_state(
-            |ctx, state: &mut (LauncherUi, bool)| {
+        Harness::builder().with_size(egui::vec2(1200.0, 900.0)).build_ui_state(
+            |ui, state: &mut (LauncherUi, bool)| {
                 if state.1 {
-                    state.0.xiri_details_drawer(ctx);
+                    let ctx = ui.ctx().clone();
+                    state.0.xiri_details_drawer(&ctx);
                 } else {
-                    state.0.attach(ctx);
+                    state.0.attach(ui.ctx());
                     state.1 = true;
                 }
             },
