@@ -144,4 +144,38 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn apply_without_a_portal_preference_preserves_the_winit_theme() {
+        // 0 is both "no preference" and the state published when the portal
+        // goes away; neither may erase a theme winit already supplied.
+        let monitor = Monitor::default();
+        for scheme in [0, 3, u8::MAX] {
+            monitor.0.store(scheme, Ordering::Relaxed);
+            for existing in [None, Some(egui::Theme::Light), Some(egui::Theme::Dark)] {
+                let mut input = egui::RawInput { system_theme: existing, ..Default::default() };
+                monitor.apply(&mut input);
+                assert_eq!(input.system_theme, existing, "scheme {scheme}");
+            }
+        }
+        // An explicit portal preference does replace whatever winit supplied.
+        for (scheme, expected) in [(1, egui::Theme::Dark), (2, egui::Theme::Light)] {
+            monitor.0.store(scheme, Ordering::Relaxed);
+            let mut input = egui::RawInput { system_theme: None, ..Default::default() };
+            monitor.apply(&mut input);
+            assert_eq!(input.system_theme, Some(expected));
+        }
+    }
+
+    #[test]
+    fn scheme_rejects_wrong_types_and_a_second_variant_wrapper() {
+        // The portal specifies a uint32; a signed lookalike is not
+        // a preference, and only the legacy Read wrapper is unwrapped.
+        assert_eq!(scheme(OwnedValue::from(1_i32)), 0);
+        assert_eq!(scheme(OwnedValue::from(2_i64)), 0);
+        let double_wrapped = Value::Value(Box::new(Value::Value(Box::new(Value::U32(1)))));
+        assert_eq!(double_wrapped.try_to_owned().map(scheme).ok(), Some(0));
+        let wrapped_bool = Value::Value(Box::new(Value::Bool(true)));
+        assert_eq!(wrapped_bool.try_to_owned().map(scheme).ok(), Some(0));
+    }
 }
