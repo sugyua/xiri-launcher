@@ -42,7 +42,7 @@ pub fn meta(app: &CraftApp) -> (&'static str, Option<&'static str>) {
 /// safely (not UTF-8, or holding a control character such as a line break).
 pub fn exec_quote(path: &Path) -> Option<String> {
     let s = path.to_str()?;
-    if s.chars().any(char::is_control) {
+    if s.is_empty() || s.chars().any(char::is_control) {
         return None;
     }
     let mut out = String::with_capacity(s.len() + 2);
@@ -115,7 +115,8 @@ pub fn exec_program(text: &str) -> Option<String> {
     }
     let mut out = String::new();
     let mut chars = unescaped.trim_start().chars();
-    if unescaped.trim_start().starts_with('"') {
+    let quoted = unescaped.trim_start().starts_with('"');
+    if quoted {
         chars.next();
         loop {
             match chars.next()? {
@@ -127,7 +128,12 @@ pub fn exec_program(text: &str) -> Option<String> {
     } else {
         out.extend(chars.take_while(|c| !c.is_whitespace()));
     }
-    Some(out.replace("%%", "%"))
+    // An unquoted first token starting with % is a field code, not a program.
+    if !quoted && out.starts_with('%') {
+        return None;
+    }
+    let out = out.replace("%%", "%");
+    (!out.is_empty()).then_some(out)
 }
 
 #[cfg(test)]
@@ -179,5 +185,30 @@ mod tests {
         assert!(!is_ours(theirs));
         assert_eq!(exec_program("[Desktop Entry]\nExec=photocraft %F\n").as_deref(), Some("photocraft"));
         assert_eq!(exec_program("[Desktop Entry]\nName=x\n"), None);
+    }
+    #[test]
+    fn every_suite_app_has_its_own_categories() {
+        // A new app without a meta() arm would silently fall back to plain Graphics.
+        for app in xiri_launcher_core::SUITE {
+            let (categories, _) = meta(&app);
+            assert!(categories.ends_with(';'), "{}", app.id);
+            assert_ne!(categories, "Graphics;", "{}", app.id);
+        }
+        assert_eq!(meta(app("figcraft")).1, Some("figcraft"));
+        assert_eq!(meta(app("wordcraft")).1, None);
+    }
+
+    #[test]
+    fn marker_and_empty_exec_are_not_mistaken_for_ours_or_a_program() {
+        assert!(is_ours("[Desktop Entry]\n  X-ArtCraft-Launcher=true  \n"));
+        assert!(!is_ours("[Desktop Entry]\nX-ArtCraft-Launcher=false\n"));
+        assert!(!is_ours("[Desktop Entry]\nComment=X-ArtCraft-Launcher=true\n"));
+        assert_eq!(exec_program("[Desktop Entry]\nExec=\n"), None);
+        assert_eq!(exec_program("[Desktop Entry]\nExec=   %F\n"), None);
+        assert_eq!(exec_program("[Desktop Entry]\nExec=\"\" %F\n"), None);
+        assert_eq!(exec_program("[Desktop Entry]\nExec=\"/unterminated %F\n"), None);
+        assert_eq!(exec_quote(Path::new("")), None);
+        assert_eq!(exec_quote(Path::new("/a\tb.AppImage")), None);
+        assert!(render(app("photocraft"), Path::new(""), true).is_none());
     }
 }
