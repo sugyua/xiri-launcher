@@ -51,7 +51,8 @@ pub fn latest() -> Result<Option<Release>, String> {
 
 fn suitable(release: &Release) -> bool {
     asset_name(&release.tag).is_some_and(|name| {
-        release.assets.iter().any(|a| a.name == name && a.size > 0 && a.size <= MAX_ZIP) && release.assets.iter().any(|a| a.name == "SHA256SUMS.txt")
+        release.assets.iter().any(|a| a.name == name && a.size > 0 && a.size <= MAX_ZIP)
+            && release.assets.iter().any(|a| a.name == "SHA256SUMS.txt" && a.size > 0)
     })
 }
 
@@ -72,10 +73,19 @@ fn sha_file(path: &Path) -> Result<String, String> {
 
 #[cfg(any(windows, test))]
 fn checksum_for(body: &str, asset: &str) -> Result<String, String> {
-    release::parse_sha256sums(body)
-        .into_iter()
-        .find_map(|(sum, name)| (name == asset).then_some(sum))
-        .ok_or("SHA256SUMS.txt não contém o ZIP Windows desta versão".into())
+    let mut found: Option<String> = None;
+    for (sum, name) in release::parse_sha256sums(body) {
+        if name != asset {
+            continue;
+        }
+        // The same name listed twice with different digests is ambiguous: refuse rather than
+        // pin whichever line happened to come first.
+        if found.as_ref().is_some_and(|first| *first != sum) {
+            return Err("SHA256SUMS.txt lista o ZIP Windows com checksums conflitantes".into());
+        }
+        found = Some(sum);
+    }
+    found.ok_or("SHA256SUMS.txt não contém o ZIP Windows desta versão".into())
 }
 
 #[cfg(windows)]
@@ -269,6 +279,18 @@ pub fn finish(_: &[OsString]) -> Option<Result<(), String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xiri_launcher_core::release::Asset;
+
+    fn release_with(tag: &str, assets: Vec<(&str, u64)>) -> Release {
+        Release {
+            tag: tag.into(),
+            assets: assets.into_iter().map(|(name, size)| Asset { name: name.into(), size, ..Asset::default() }).collect(),
+            ..Release::default()
+        }
+    }
+
+    const ZIP: &str = "xiri-launcher-0.1.0-beta.2-windows-x64-portable.zip";
+
     #[test]
     fn refuses_release_without_zip_and_checksum() {
         let json = r#"[{"tag_name":"v0.1.0-beta.2","assets":[{"name":"xiri-launcher-0.1.0-beta.2-windows-x64-portable.zip","size":100}]}]"#;
@@ -277,9 +299,73 @@ mod tests {
         assert!(checksum_for("bad contents", "a.zip").is_err());
         assert!(asset_name("v../../a").is_none());
     }
+
+    #[test]
+    fn asset_name_only_accepts_plain_version_labels() {
+        assert_eq!(asset_name("v0.1.0-beta.2").as_deref(), Some(ZIP));
+        assert_eq!(asset_name("v1.2.3").as_deref(), Some("xiri-launcher-1.2.3-windows-x64-portable.zip"));
+        // No leading v, too short/long, a letter first, or characters that could turn the
+        // label into a path or a different file name.
+        for tag in ["0.1.0", "V1.2.3", "v1.0", "v", "", "vbeta.2", "v1.2.3/x", "v1.2.3\\x", "v1.2.3+x", "v1.2.3 ", "v1.2.3\u{0}"] {
+            assert!(asset_name(tag).is_none(), "{tag:?}");
+        }
+        let longest = format!("v{}", "1".repeat(65));
+        assert!(asset_name(&longest).is_some());
+        assert!(asset_name(&format!("{longest}1")).is_none());
+    }
+
+    #[test]
+    fn suitable_needs_the_exact_zip_within_size_and_a_nonempty_sums_file() {
+        let ok = release_with("v0.1.0-beta.2", vec![(ZIP, MAX_ZIP), ("SHA256SUMS.txt", 100)]);
+        assert!(suitable(&ok));
+        for assets in [
+            vec![(ZIP, 0), ("SHA256SUMS.txt", 100)],
+            vec![(ZIP, MAX_ZIP + 1), ("SHA256SUMS.txt", 100)],
+            // An empty SHA256SUMS.txt can't pin anything: not a complete release.
+            vec![(ZIP, 100), ("SHA256SUMS.txt", 0)],
+            vec![(ZIP, 100)],
+            vec![("SHA256SUMS.txt", 100)],
+            // Another version's ZIP, or the same name in another case, is not this release's.
+            vec![("xiri-launcher-0.1.0-beta.1-windows-x64-portable.zip", 100), ("SHA256SUMS.txt", 100)],
+            vec![("XIRI-LAUNCHER-0.1.0-beta.2-windows-x64-portable.zip", 100), ("SHA256SUMS.txt", 100)],
+            vec![(ZIP, 100), ("sha256sums.txt", 100)],
+        ] {
+            assert!(!suitable(&release_with("v0.1.0-beta.2", assets.clone())), "{assets:?}");
+        }
+        // A tag that can't name an asset is never suitable, whatever it carries.
+        assert!(!suitable(&release_with("beta.2", vec![(ZIP, 100), ("SHA256SUMS.txt", 100)])));
+    }
+
+    #[test]
+    fn checksum_for_picks_the_named_line_and_refuses_conflicts() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let body = format!("{b}  other.zip\n{a} *{ZIP}\n");
+        assert_eq!(checksum_for(&body, ZIP).as_deref(), Ok(a.as_str()));
+        // Listed twice with the same digest: still unambiguous.
+        let body = format!("{a}  {ZIP}\n{a}  {ZIP}\n");
+        assert_eq!(checksum_for(&body, ZIP).as_deref(), Ok(a.as_str()));
+        // Listed twice with different digests: refuse instead of pinning the first line.
+        let body = format!("{a}  {ZIP}\n{b}  {ZIP}\n");
+        assert!(checksum_for(&body, ZIP).is_err());
+        // Only other files, or a malformed digest for this one.
+        assert!(checksum_for(&format!("{a}  other.zip\n"), ZIP).is_err());
+        assert!(checksum_for(&format!("xyz  {ZIP}\n"), ZIP).is_err());
+        assert!(checksum_for("", ZIP).is_err());
+    }
+
     #[test]
     fn rejects_unsupported_updater_arguments() {
         assert!(finish(&[]).is_none());
-        assert!(finish(&[FINISH.into()]).is_some_and(|r| r.is_err()) || !cfg!(windows));
+        assert!(finish(&["--something-else".into()]).is_none());
+        // The helper verb alone (or with the wrong number of arguments) is an error where the
+        // helper exists, and not our verb at all elsewhere.
+        #[cfg(windows)]
+        {
+            assert!(finish(&[FINISH.into()]).is_some_and(|r| r.is_err()));
+            assert!(finish(&[FINISH.into(), "1".into()]).is_some_and(|r| r.is_err()));
+        }
+        #[cfg(not(windows))]
+        assert!(finish(&[FINISH.into()]).is_none());
     }
 }
