@@ -208,4 +208,48 @@ mod tests {
             assert_eq!(now.widgets.active.bg_fill, bar);
         }
     }
+
+    #[test]
+    fn hero_returns_its_height_and_runs_the_right_side() {
+        use std::cell::Cell;
+        let ran = Rc::new(Cell::new(false));
+        let flag = Rc::clone(&ran);
+        let with_caption = in_window(800.0, 600.0, move |ui| {
+            hero(ui, None, "Título", "legenda", |ui| {
+                flag.set(true);
+                ui.label("lado direito");
+            })
+        });
+        assert!(ran.get(), "the right side is drawn");
+        assert!(with_caption > 36.0, "margins plus title: {with_caption}");
+
+        // No caption, no caption line: the header is shorter, never taller.
+        let bare = in_window(800.0, 600.0, |ui| hero(ui, None, "Título", "", |_| {}));
+        assert!(bare > 36.0 && bare < with_caption, "{bare} vs {with_caption}");
+    }
+
+    #[test]
+    fn panel_runs_its_body_inside_the_box_and_leaves_a_gap() {
+        use std::cell::Cell;
+        let seen = Rc::new(RefCell::new(None));
+        let slot = Rc::clone(&seen);
+        let ran = Rc::new(Cell::new(false));
+        let flag = Rc::clone(&ran);
+        let after = in_window(800.0, 600.0, move |ui| {
+            let top = ui.cursor().top();
+            panel(ui, "Seção", |ui| {
+                flag.set(true);
+                *slot.borrow_mut() = Some((ui.available_width(), ui.cursor().top()));
+                ui.label("corpo");
+            });
+            ui.cursor().top() - top
+        });
+        assert!(ran.get(), "the body is drawn");
+        let (body_width, body_top) = seen.borrow().expect("body ran");
+        // Inside the hairline box: the full width less the box margins (14 a side).
+        assert_eq!(body_width, 800.0 - 28.0);
+        assert!(body_top > 12.0, "below the box top margin and heading: {body_top}");
+        // The panel leaves its 14 px gap after the box, so the next section does not touch it.
+        assert!(after > body_top + 14.0, "{after} vs body at {body_top}");
+    }
 }
