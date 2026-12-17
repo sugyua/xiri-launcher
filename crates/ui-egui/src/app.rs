@@ -1543,5 +1543,4 @@ mod tests {
         ui.logic(&ctx, &mut host);
         assert_eq!(host.quits, 1, "restart is requested once");
     }
-
 }
