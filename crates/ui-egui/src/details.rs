@@ -632,7 +632,6 @@ mod tests {
         }
     }
 
-
     /// One key press in the next frame, as the platform sends it.
     fn press(h: &mut Harness<'_, Option<LauncherUi>>, key: egui::Key) {
         h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
@@ -813,14 +812,7 @@ mod tests {
                     clicks.push("arrow");
                 }
                 placeholder(ui, Rect::from_min_size(pos2(10.0, 140.0), vec2(300.0, 60.0)), Id::new("test-loading"), None, &t, false);
-                placeholder(
-                    ui,
-                    Rect::from_min_size(pos2(10.0, 210.0), vec2(300.0, 60.0)),
-                    Id::new("test-failed"),
-                    Some("offline"),
-                    &t,
-                    true,
-                );
+                placeholder(ui, Rect::from_min_size(pos2(10.0, 210.0), vec2(300.0, 60.0)), Id::new("test-failed"), Some("offline"), &t, true);
             },
             Vec::new(),
         );
