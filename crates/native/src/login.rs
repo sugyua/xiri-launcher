@@ -14,11 +14,39 @@ const ID: &str = "io.github.sugyua.xiri-launcher";
 pub const HIDDEN_FLAG: &str = "--hidden";
 
 /// The program to start at login: the AppImage when running from one, else this executable.
-fn program() -> Result<PathBuf, String> {
-    if let Some(appimage) = std::env::var_os("APPIMAGE") {
+/// An empty `APPIMAGE` (some launchers export it unset-but-present) is not a program: taking it
+/// at face value would register an empty command that reports enabled and starts nothing.
+fn program_from(appimage: Option<std::ffi::OsString>, current: impl FnOnce() -> std::io::Result<PathBuf>) -> Result<PathBuf, String> {
+    if let Some(appimage) = appimage.filter(|value| !value.is_empty()) {
         return Ok(PathBuf::from(appimage));
     }
-    std::env::current_exe().map_err(|e| format!("couldn't find this program ({e})"))
+    current().map_err(|e| format!("couldn't find this program ({e})"))
+}
+
+fn program() -> Result<PathBuf, String> {
+    program_from(std::env::var_os("APPIMAGE"), std::env::current_exe)
+}
+
+/// The XDG autostart entry for `exe`. Inside the quoted `Exec` argument a desktop parser treats
+/// `"` `` ` `` `$` and `\` as escapes, and `%` starts a field code (`%f`, `%U`, …) wherever it
+/// appears, so a path holding any of them must be escaped or the login start runs something else
+/// (or nothing) instead of this program.
+#[cfg_attr(any(target_os = "macos", windows), allow(dead_code))]
+fn desktop_entry(exe: &std::path::Path) -> String {
+    let mut escaped = String::new();
+    for ch in exe.display().to_string().chars() {
+        match ch {
+            '"' | '`' | '$' | '\\' => {
+                escaped.push('\\');
+                escaped.push(ch);
+            }
+            '%' => escaped.push_str("%%"),
+            _ => escaped.push(ch),
+        }
+    }
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Xiri Launcher\nComment=Install and update the Xiri App Library\nExec=\"{escaped}\" {HIDDEN_FLAG}\nIcon={ID}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -85,10 +113,7 @@ pub fn set_enabled(on: bool) -> Result<(), String> {
         if !on {
             return remove(&path);
         }
-        let exe = program()?.display().to_string().replace('"', "\\\"");
-        let entry = format!(
-            "[Desktop Entry]\nType=Application\nName=Xiri Launcher\nComment=Install and update the Xiri App Library\nExec=\"{exe}\" {HIDDEN_FLAG}\nIcon={ID}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
-        );
+        let entry = desktop_entry(&program()?);
         crate::paths::write_atomic(&path, entry.as_bytes())
     }
 }
@@ -143,6 +168,30 @@ mod tests {
             assert_eq!(path.file_name().unwrap(), "io.github.sugyua.xiri-launcher.desktop");
             assert_eq!(path.parent().unwrap().file_name().unwrap(), "autostart");
         }
+    }
+
+    #[test]
+    fn an_empty_appimage_falls_back_to_this_executable() {
+        let current = || Ok(PathBuf::from("/opt/xiri/xiri-launcher"));
+        assert_eq!(program_from(Some("/home/u/Xiri.AppImage".into()), current).unwrap(), PathBuf::from("/home/u/Xiri.AppImage"));
+        assert_eq!(program_from(Some("".into()), current).unwrap(), PathBuf::from("/opt/xiri/xiri-launcher"));
+        assert_eq!(program_from(None, current).unwrap(), PathBuf::from("/opt/xiri/xiri-launcher"));
+        // No AppImage and no executable either: the failure is reported, not registered.
+        let missing = || Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert!(program_from(Some("".into()), missing).is_err());
+    }
+
+    // The entry is only written on Linux/FreeBSD, and a Windows path prints its separators
+    // differently, so the literal expectation only holds where the entry is used.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_desktop_entry_escapes_what_a_desktop_parser_would_eat() {
+        let plain = desktop_entry(std::path::Path::new("/home/u/.local/bin/xiri-launcher"));
+        assert!(plain.contains("Exec=\"/home/u/.local/bin/xiri-launcher\" --hidden\n"), "{plain}");
+        assert!(plain.contains("Icon=io.github.sugyua.xiri-launcher\n"), "{plain}");
+        // A folder named with field-code and escape characters keeps its literal name.
+        let odd = desktop_entry(std::path::Path::new("/home/u/100% $HOME `tick` \\back \"quote\"/xiri-launcher"));
+        assert!(odd.contains(r#"Exec="/home/u/100%% \$HOME \`tick\` \\back \"quote\"/xiri-launcher" --hidden"#), "{odd}");
     }
 
     #[cfg(target_os = "macos")]
