@@ -53,15 +53,20 @@ fn system_zone() -> Option<jiff::tz::TimeZone> {
 /// Seconds east of UTC in the browser's time zone at `secs`; 0 when it gives nothing sensible.
 #[cfg(target_arch = "wasm32")]
 fn offset(secs: i64) -> i64 {
-    // Date's offset is in minutes *west* of UTC. Real zones are within a day of it.
     let at = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(secs as f64 * 1000.0));
-    let west = at.get_timezone_offset();
+    offset_from_west_minutes(at.get_timezone_offset())
+}
+
+/// `Date.getTimezoneOffset()` (minutes *west* of UTC) as seconds east of UTC; 0 when the
+/// browser gives nothing sensible. Real zones are within a day of UTC.
+#[cfg(any(target_arch = "wasm32", test))]
+fn offset_from_west_minutes(west: f64) -> i64 {
     if west.is_finite() && west.abs() <= 24.0 * 60.0 { -(west.round() as i64) * 60 } else { 0 }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::civil_at;
+    use super::{civil_at, offset_from_west_minutes};
 
     #[test]
     fn a_date_follows_the_zone_it_is_read_in() {
@@ -91,5 +96,23 @@ mod tests {
         assert_eq!(civil_at(1_791_412_200, 5 * 3600 + 1800), (2026, 10, 8));
         // A negative offset saturates at the other end too.
         assert_eq!(civil_at(i64::MIN, -3600), civil_at(i64::MIN, 0));
+    }
+
+    #[test]
+    fn the_browsers_west_minutes_become_seconds_east() {
+        assert_eq!(offset_from_west_minutes(0.0), 0);
+        // Tokyo is UTC+9, so Date reports -540 minutes west.
+        assert_eq!(offset_from_west_minutes(-540.0), 9 * 3600);
+        // New York in winter is UTC-5; India is UTC+5:30.
+        assert_eq!(offset_from_west_minutes(300.0), -5 * 3600);
+        assert_eq!(offset_from_west_minutes(-330.0), 5 * 3600 + 1800);
+        // A fractional report rounds to the nearest minute.
+        assert_eq!(offset_from_west_minutes(59.6), -3600);
+        // A full day either way is the limit; beyond it, and for non-numbers, UTC.
+        assert_eq!(offset_from_west_minutes(24.0 * 60.0), -24 * 3600);
+        assert_eq!(offset_from_west_minutes(-24.0 * 60.0), 24 * 3600);
+        assert_eq!(offset_from_west_minutes(24.0 * 60.0 + 1.0), 0);
+        assert_eq!(offset_from_west_minutes(f64::NAN), 0);
+        assert_eq!(offset_from_west_minutes(f64::INFINITY), 0);
     }
 }
