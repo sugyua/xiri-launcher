@@ -129,7 +129,7 @@ mod tests {
             (1024, &["ic10"][..]),
         ] {
             let png = fake_png(size);
-            let e = entries(&pack(&[png.clone()]).unwrap());
+            let e = entries(&pack(std::slice::from_ref(&png)).unwrap());
             let got: Vec<&str> = e.iter().map(|(k, _)| k.as_str()).collect();
             assert_eq!(got, kinds, "{size} px");
             assert!(e.iter().all(|(_, payload)| *payload == png), "{size} px payload");
