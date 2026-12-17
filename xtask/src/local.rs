@@ -127,7 +127,7 @@ fn parse(args: &[&str]) -> Result<Opts, String> {
             "--every-commit" => o.every_commit = true,
             "--arch" => o.arch = Some(value()?),
             "--keep" => o.keep = value()?.parse().ok().filter(|n| *n >= 1).ok_or("--keep needs a number of at least 1")?,
-            "--port" => o.port = value()?.parse().map_err(|_| "--port needs a port number")?,
+            "--port" => o.port = value()?.parse().ok().filter(|p| *p >= 1).ok_or("--port needs a port number from 1 to 65535")?,
             "--sync-every" => o.sync_every = Some(parse_interval(&value()?)?),
             "--" => {
                 o.passthrough = it.by_ref().map(|s| (*s).to_string()).collect();
@@ -137,6 +137,9 @@ fn parse(args: &[&str]) -> Result<Opts, String> {
     }
     o.root = root.unwrap_or(default_root);
     o.mirror = mirror.unwrap_or_else(|| o.root.join("local-mirror"));
+    if o.only.as_ref().is_some_and(|only| only.is_empty()) {
+        return Err("--only needs at least one app".into());
+    }
     if let Some(only) = &o.only
         && let Some(bad) = only.iter().find(|id| !APPS.iter().any(|(a, _)| a == id))
     {
@@ -398,7 +401,14 @@ fn read_sums(dir: &Path) -> BTreeMap<String, String> {
         .lines()
         .filter_map(|l| {
             let (hash, name) = l.split_once(char::is_whitespace)?;
-            Some((name.trim().trim_start_matches('*').to_string(), hash.to_ascii_lowercase()))
+            let name = name.trim();
+            let name = name.strip_prefix('*').unwrap_or(name);
+            // A malformed line must not publish a made-up checksum in the feed: the asset
+            // goes out with `sha256: null` instead, which the launcher treats as unverified.
+            if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) || name.is_empty() {
+                return None;
+            }
+            Some((name.to_string(), hash.to_ascii_lowercase()))
         })
         .collect()
 }
@@ -514,15 +524,31 @@ fn rfc3339(secs: i64) -> String {
 
 // ---- versions -----------------------------------------------------------------------------------
 
-/// `1.2.3` or `1.2.3-pre.4`: the numeric core and the pre-release, if any.
+/// `1.2.3` or `1.2.3-pre.4`: the numeric core and the pre-release, if any. Strict semver
+/// spelling (the same rules `version::validate` enforces), so a stray mirror folder like
+/// `01.2.3` or `1.2.3-` never counts as a mirrored version.
 fn parse_version(v: &str) -> Option<([u64; 3], Option<String>)> {
     let (core, pre) = match v.split_once('-') {
-        Some((c, p)) => (c, Some(p.to_string())),
+        Some((c, p)) => (c, Some(p)),
         None => (v, None),
     };
-    let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
+    let plain_number = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && (p.len() == 1 || !p.starts_with('0'));
+    let mut parts = core.split('.').map(|p| plain_number(p).then(|| p.parse::<u64>().ok()).flatten());
     let n = [parts.next()??, parts.next()??, parts.next()??];
-    parts.next().is_none().then_some((n, pre))
+    if parts.next().is_some() {
+        return None;
+    }
+    if let Some(pre) = pre
+        && (pre.is_empty()
+            || pre.split('.').any(|id| {
+                id.is_empty()
+                    || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    || (id.bytes().all(|b| b.is_ascii_digit()) && id.len() > 1 && id.starts_with('0'))
+            }))
+    {
+        return None;
+    }
+    Some((n, pre.map(str::to_string)))
 }
 
 /// The version a build of an unreleased commit gets: after `checkout` and before whatever is
@@ -544,10 +570,35 @@ fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
             (None, None) => Ordering::Equal,
             (None, Some(_)) => Ordering::Greater,
             (Some(_), None) => Ordering::Less,
-            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(x), Some(y)) => compare_pre_release(&x, &y),
         }),
         _ => a.cmp(b),
     }
+}
+
+/// Semver pre-release precedence (as in `core::version`): identifiers compare one by one,
+/// numeric ones numerically (`rc.2` before `rc.10`, not lexically) and before alphanumeric
+/// ones; a shorter list that is a prefix of the other comes first.
+fn compare_pre_release(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (a, b): (Vec<&str>, Vec<&str>) = (a.split('.').collect(), b.split('.').collect());
+    for (x, y) in a.iter().zip(&b) {
+        let numeric = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+        let order = match (numeric(x), numeric(y)) {
+            // By length, then lexically: exact for any size, no integer overflow.
+            (true, true) => {
+                let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+                x.len().cmp(&y.len()).then_with(|| x.cmp(y))
+            }
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            (false, false) => x.cmp(y),
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+    a.len().cmp(&b.len())
 }
 
 // ---- serve --------------------------------------------------------------------------------------
@@ -664,9 +715,9 @@ fn parse_interval(text: &str) -> Result<u64, String> {
 
 fn describe_interval(secs: u64) -> String {
     match secs {
-        s if s % 86_400 == 0 => format!("{}d", s / 86_400),
-        s if s % 3600 == 0 => format!("{}h", s / 3600),
-        s if s % 60 == 0 => format!("{}m", s / 60),
+        s if s > 0 && s % 86_400 == 0 => format!("{}d", s / 86_400),
+        s if s > 0 && s % 3600 == 0 => format!("{}h", s / 3600),
+        s if s > 0 && s % 60 == 0 => format!("{}m", s / 60),
         s => format!("{s}s"),
     }
 }
@@ -743,17 +794,102 @@ mod tests {
         assert_eq!(parse_interval("1h"), Ok(3600));
         assert_eq!(parse_interval("2d"), Ok(172_800));
         assert_eq!(parse_interval("120"), Ok(120));
-        for bad in ["", "h", "10s", "1w", "-1h", "99999999999999999999d"] {
+        assert_eq!(parse_interval("90s"), Ok(90));
+        assert_eq!(parse_interval(" 2h "), Ok(7200));
+        for bad in ["", "h", "10s", "0m", "1w", "-1h", "30M", "1.5h", "60x", "99999999999999999999d"] {
             assert!(parse_interval(bad).is_err(), "{bad}");
         }
+        assert_eq!(describe_interval(0), "0s");
+        assert_eq!(describe_interval(61), "61s");
         assert_eq!(describe_interval(5400), "90m");
+        assert_eq!(describe_interval(86_400), "1d");
     }
 
     #[test]
     fn only_plain_names_are_served() {
         assert!(safe_name("photocraft-0.6.0-macos-universal.dmg"));
-        for bad in ["", ".", "..", "a/b", "a\\b", "a%2e"] {
+        assert!(safe_name("app+extra.zip"));
+        for bad in ["", ".", "..", "a/b", "a\\b", "a%2e", "com espaço.zip"] {
             assert!(!safe_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn options_are_normalized_and_validated() {
+        let o = parse(&["--root", "/apps", "--only", " PhotoCraft, vectorcraft ", "--no-pull", "--", "--help", "x"]).unwrap();
+        assert_eq!(o.root, Path::new("/apps"));
+        assert_eq!(o.mirror, Path::new("/apps/local-mirror"));
+        assert_eq!(o.only.as_deref(), Some(["photocraft".to_string(), "vectorcraft".to_string()].as_slice()));
+        assert!(!o.pull && o.keep == 2 && o.port == DEFAULT_PORT);
+        assert_eq!(o.passthrough, ["--help", "x"]);
+        assert_eq!(selected(&o).count(), 2);
+        // An empty --only used to select nothing and report success; port 0 would serve on
+        // a random port while printing 127.0.0.1:0 as the address to use.
+        for bad in [
+            vec!["--only", ""],
+            vec!["--only", " , "],
+            vec!["--only", "nope"],
+            vec!["--port", "0"],
+            vec!["--port", "65536"],
+            vec!["--keep", "0"],
+            vec!["--root"],
+            vec!["--bogus"],
+        ] {
+            assert!(parse(&bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn pre_release_ordering_follows_semver_and_spelling_is_strict() {
+        use std::cmp::Ordering;
+        // The precedence chain from the semver specification.
+        let chain = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0"];
+        for pair in chain.windows(2) {
+            assert_eq!(compare_versions(pair[0], pair[1]), Ordering::Less, "{} < {}", pair[0], pair[1]);
+        }
+        // Numeric identifiers compare numerically, and before alphanumeric ones.
+        assert_eq!(compare_versions("1.0.0-rc.2", "1.0.0-rc.10"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.0-1", "1.0.0-alpha"), Ordering::Less);
+        for bad in ["01.2.3", "+1.2.3", "1.2.3-", "1.2.3-a..b", "1.2.3-rc.01", "1.2.3+meta", "1.2.3 ", "1.2.x"] {
+            assert!(parse_version(bad).is_none(), "{bad}");
+        }
+        assert!(parse_version("0.0.0").is_some() && parse_version("1.2.3-rc-1").is_some());
+        assert!(dev_version("1.2.3-", 0).is_err());
+        assert!(dev_version(&format!("1.2.{}", u64::MAX), 0).is_err());
+    }
+
+    #[test]
+    fn mirror_contents_ignore_unfinished_and_malformed_entries() {
+        let app = std::env::temp_dir().join(format!("xtask-local-mirror-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&app);
+        for version in ["0.9.0", "0.10.0-rc.2", "0.10.0-rc.10", "01.0.0", "lixo"] {
+            std::fs::create_dir_all(app.join(version)).unwrap();
+            std::fs::write(app.join(version).join(COMPLETE), "").unwrap();
+        }
+        std::fs::create_dir_all(app.join("1.0.0")).unwrap(); // unfinished: no .complete
+        let latest = latest_version(&app);
+        prune(&app, 2);
+        let kept: Vec<String> =
+            ["0.9.0", "0.10.0-rc.2", "0.10.0-rc.10", "1.0.0"].iter().filter(|v| app.join(v).exists()).map(|v| (*v).to_string()).collect();
+        let dir = app.join("0.10.0-rc.10");
+        for name in ["b.zip", "a.zip", ".hidden", SUMS, NOTES, "com espaço.zip"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        std::fs::create_dir_all(dir.join("pasta")).unwrap();
+        let assets = asset_files(&dir).unwrap();
+        std::fs::write(
+            dir.join(SUMS),
+            format!("{}  a.zip\n{} *b.zip\ncurto  c.zip\n{}  d.zip\n{}  \n", "AB".repeat(32), "cd".repeat(32), "zz".repeat(32), "ef".repeat(32)),
+        )
+        .unwrap();
+        let sums = read_sums(&dir);
+        let _ = std::fs::remove_dir_all(&app);
+        assert_eq!(latest.as_deref(), Some("0.10.0-rc.10"));
+        assert_eq!(kept, ["0.10.0-rc.2", "0.10.0-rc.10", "1.0.0"]);
+        assert_eq!(assets, ["a.zip", "b.zip"]);
+        assert_eq!(sums.len(), 2);
+        assert_eq!(sums["a.zip"], "ab".repeat(32));
+        assert_eq!(sums["b.zip"], "cd".repeat(32));
+        assert_eq!(json_str("a\"b\\c\nd\u{1}"), r#""a\"b\\c\nd\u0001""#);
     }
 }
