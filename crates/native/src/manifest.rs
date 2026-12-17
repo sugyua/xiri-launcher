@@ -29,8 +29,30 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// Reads the record, keeping every app whose entry still parses. One entry this build
+    /// can't read (a package kind from a newer launcher, a field of the wrong type) must not
+    /// lose the rest: this file is the only note of what to uninstall, and the next save
+    /// would otherwise write the loss back over all of it. A file that isn't a manifest at
+    /// all still reads as empty, as before.
     pub fn load(path: &Path) -> Self {
-        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let Some(apps) = std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .and_then(|v| v.get("apps").and_then(serde_json::Value::as_object).cloned())
+        else {
+            return Self::default();
+        };
+        let apps = apps
+            .into_iter()
+            .filter_map(|(id, entry)| match serde_json::from_value::<Record>(entry) {
+                Ok(record) => Some((id, record)),
+                Err(e) => {
+                    log::warn!("installed record for {id} can't be read and is skipped: {e}");
+                    None
+                }
+            })
+            .collect();
+        Self { apps }
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -100,5 +122,43 @@ mod tests {
         let loaded = Manifest::load(&path);
         assert_eq!(loaded, m);
         assert_eq!(loaded.apps.keys().map(String::as_str).collect::<Vec<_>>(), ["alfa", "zeta"]);
+    }
+
+    #[test]
+    fn one_unreadable_record_does_not_lose_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("installed.json");
+        // A kind from a newer launcher, a version of the wrong type and a non-object entry
+        // sit beside two good records; only the good ones come back.
+        std::fs::write(
+            &path,
+            br#"{"apps":{
+                "good":{"version":"1.0.0","kind":"AppImage","path":"/x/good","installed_at":1},
+                "future":{"version":"2.0.0","kind":"NoSuchKind","path":"/x/future","installed_at":2},
+                "typed":{"version":3,"kind":"TarGz","path":"/x/typed","installed_at":3},
+                "junk":"not a record",
+                "also-good":{"version":"1.1.0","kind":"Msi","path":"/x/also","installed_at":4,"files":[],"needs_root":true}
+            }}"#,
+        )
+        .unwrap();
+        let loaded = Manifest::load(&path);
+        assert_eq!(loaded.apps.keys().map(String::as_str).collect::<Vec<_>>(), ["also-good", "good"]);
+        assert_eq!(loaded.apps["good"].kind, PackageKind::AppImage);
+        assert!(loaded.apps["also-good"].needs_root);
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_manifest_reads_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("installed.json");
+        for text in ["[]", "null", "42", r#"{"apps":[]}"#, r#"{"apps":null}"#, r#"{"other":{}}"#] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(Manifest::load(&path), Manifest::default(), "{text}");
+        }
+        // Unknown fields, top-level and per record, are a newer launcher's business.
+        std::fs::write(&path, br#"{"format":2,"apps":{"x":{"version":"1","kind":"Deb","path":"/x","installed_at":1,"channel":"beta"}}}"#).unwrap();
+        let loaded = Manifest::load(&path);
+        assert_eq!(loaded.apps.len(), 1);
+        assert_eq!(loaded.apps["x"].kind, PackageKind::Deb);
     }
 }
