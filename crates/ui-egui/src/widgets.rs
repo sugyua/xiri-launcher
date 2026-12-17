@@ -561,6 +561,19 @@ mod tests {
 
     use super::*;
 
+    /// The widgets draw in the launcher's font families; install them on the first frame
+    /// (set_fonts applies from the next frame) and draw nothing until they are bound.
+    fn fonts_ready(ui: &Ui) -> bool {
+        let id = egui::Id::new("widgets-test-fonts");
+        if ui.ctx().data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
+            true
+        } else {
+            theme::install_fonts(ui.ctx(), None);
+            ui.ctx().data_mut(|d| d.insert_temp(id, true));
+            false
+        }
+    }
+
     #[test]
     fn human_bytes_rounds_at_each_unit_boundary() {
         assert_eq!(human_bytes(0), "1 KB");
@@ -591,6 +604,9 @@ mod tests {
         // (chosen, times cells() reported a change)
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, state: &mut (u8, u32)| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 ui.horizontal(|ui| {
                     let options =
                         [(0, Cell { label: "All", tip: "all", count: Some((3, None)) }), (1, Cell { label: "Ready", tip: "ready", count: None })];
@@ -621,6 +637,9 @@ mod tests {
 
         let mut rtl = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, value: &mut u8| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let options = [(0, Cell { label: "All", tip: "all", count: None }), (1, Cell { label: "Ready", tip: "ready", count: None })];
                     cells(ui, value, &options);
@@ -639,6 +658,9 @@ mod tests {
     fn cells_apart_puts_the_gap_between_options() {
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, value: &mut u8| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 ui.horizontal(|ui| {
                     let options = [(0, Cell { label: "All", tip: "all", count: None }), (1, Cell { label: "Ready", tip: "ready", count: None })];
                     cells_apart(ui, value, &options, 10.0);
@@ -657,6 +679,9 @@ mod tests {
         // (enabled, clicks reported to the caller)
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, state: &mut (bool, u32)| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 if !state.0 {
                     ui.disable();
                 }
@@ -684,6 +709,9 @@ mod tests {
     fn button_width_never_goes_below_the_minimum() {
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, widths: &mut Vec<f32>| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 if widths.is_empty() {
                     widths.push(button_width(ui, "Go", 10.0));
                     widths.push(button_width(ui, "Go", 400.0));
@@ -704,6 +732,9 @@ mod tests {
         // (busy, clicks reported to the caller)
         let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
             |ui, state: &mut (bool, u32)| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 if nav_icon(ui, "R", "Refresh", 40.0, state.0).clicked() {
                     state.1 += 1;
                 }
@@ -728,6 +759,9 @@ mod tests {
     fn glyph_button_is_a_control_sized_square_that_clicks() {
         let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
             |ui, clicks: &mut u32| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 ui.horizontal(|ui| {
                     if glyph_button(ui, Glyph::Pause, "Pause").clicked() {
                         *clicks += 1;
@@ -753,6 +787,9 @@ mod tests {
     fn badge_and_tag_size_to_their_label() {
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, _: &mut ()| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 ui.horizontal(|ui| {
                     badge(ui, "New", Color32::WHITE);
                     badge(ui, "A longer badge", Color32::WHITE);
@@ -775,6 +812,9 @@ mod tests {
     fn hud_elided_cuts_to_the_width_but_keeps_the_full_name() {
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             |ui, _: &mut ()| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 hud_elided(ui, "A very long status label that will not fit", Color32::WHITE, 80.0);
             },
             (),
@@ -788,6 +828,9 @@ mod tests {
     fn progress_announces_its_caption_for_every_fraction() {
         let mut h = Harness::builder().with_size(vec2(500.0, 200.0)).build_ui_state(
             |ui, _: &mut ()| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 ui.vertical(|ui| {
                     progress(ui, Some(0.5), "Half", Color32::WHITE, 200.0);
                     progress(ui, Some(2.0), "Over", Color32::WHITE, 200.0);
@@ -811,6 +854,9 @@ mod tests {
         ];
         let mut h = Harness::builder().with_size(vec2(500.0, 100.0)).build_ui_state(
             move |ui, _: &mut ()| {
+                if !fonts_ready(ui) {
+                    return;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     icon_links(ui, 20.0, &links);
                 });
