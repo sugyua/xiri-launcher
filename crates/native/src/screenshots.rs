@@ -133,6 +133,31 @@ mod tests {
     }
 
     #[test]
+    fn a_download_replaces_a_damaged_saved_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = dir.path().join("pic.jpg");
+        std::fs::write(&saved, b"<html>oops</html>").unwrap();
+        assert_eq!(saved_copy(&saved), None, "the damaged copy is not served");
+        let http = Http::new().unwrap();
+        let (url, _) = serve(jpeg(), vec![Reply::Full]);
+        assert_eq!(download(&http, &url, &saved).unwrap(), jpeg());
+        assert_eq!(saved_copy(&saved), Some(jpeg()), "the next visit reads the fresh copy from disk");
+    }
+
+    #[test]
+    fn a_cache_that_cannot_be_written_still_shows_the_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder where the picture would be kept: the atomic write cannot replace it.
+        let saved = dir.path().join("pic.jpg");
+        std::fs::create_dir(&saved).unwrap();
+        std::fs::write(saved.join("keep.txt"), b"keep").unwrap();
+        let http = Http::new().unwrap();
+        let (url, _) = serve(jpeg(), vec![Reply::Full]);
+        assert_eq!(download(&http, &url, &saved).unwrap(), jpeg(), "a missed cache is not a missing picture");
+        assert_eq!(std::fs::read(saved.join("keep.txt")).unwrap(), b"keep", "nothing already there is disturbed");
+    }
+
+    #[test]
     fn saved_pictures_need_no_network_and_a_failure_ends_the_run() {
         let paths = Paths::under(tempfile::tempdir().unwrap().path());
         let page = AppDetails::by_id("photocraft").unwrap();
