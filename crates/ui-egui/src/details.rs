@@ -580,3 +580,271 @@ fn arrow_button(ui: &mut Ui, rect: Rect, id: Id, left: bool, tip: &str, t: &Toke
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use xiri_launcher_core::protocol::{Backend, Capabilities, Event};
+
+    use super::*;
+    use crate::app::Dialog;
+    use crate::settings::Settings;
+
+    struct FakeBackend(Rc<RefCell<Vec<Command>>>);
+    impl Backend for FakeBackend {
+        fn send(&mut self, command: Command) {
+            self.0.borrow_mut().push(command);
+        }
+        fn poll(&mut self) -> Vec<Event> {
+            Vec::new()
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities { manage_apps: true, reveal_label: "Show", self_update: false }
+        }
+        fn platform(&self) -> Option<xiri_launcher_core::Platform> {
+            None
+        }
+        fn now(&self) -> i64 {
+            0
+        }
+    }
+
+    fn launcher(sent: Rc<RefCell<Vec<Command>>>) -> LauncherUi {
+        let ctx = egui::Context::default();
+        let settings = Settings { language: "en".into(), notify: false, ..Default::default() };
+        LauncherUi::new(&ctx, Box::new(FakeBackend(sent)), settings)
+    }
+
+    /// The page draws in the launcher's font families; install them on the first frame
+    /// (set_fonts applies from the next frame) and draw nothing until they are bound.
+    fn fonts_ready(ui: &Ui) -> bool {
+        let id = egui::Id::new("details-test-fonts");
+        if ui.ctx().data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
+            true
+        } else {
+            theme::install_fonts(ui.ctx(), None);
+            ui.ctx().data_mut(|d| d.insert_temp(id, true));
+            false
+        }
+    }
+
+    /// One key press in the next frame, as the platform sends it.
+    fn press(h: &mut Harness<'_, Option<LauncherUi>>, key: egui::Key) {
+        h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
+    }
+
+    #[test]
+    fn picture_from_result_keeps_bytes_or_the_reason() {
+        match Picture::from_result(Ok(vec![1, 2, 3])) {
+            Picture::Ready(bytes) => assert_eq!(&*bytes, &[1, 2, 3]),
+            _ => panic!("bytes are ready"),
+        }
+        match Picture::from_result(Err("offline".into())) {
+            Picture::Failed(why) => assert_eq!(why, "offline"),
+            _ => panic!("an error is a failure"),
+        }
+    }
+
+    #[test]
+    fn flip_shot_wraps_clamps_and_ignores_a_single_picture() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut ui = launcher(sent);
+        ui.detail_shot = 0;
+        ui.flip_shot(4, true);
+        assert_eq!(ui.detail_shot, 1);
+        ui.flip_shot(4, false);
+        assert_eq!(ui.detail_shot, 0);
+        ui.flip_shot(4, false);
+        assert_eq!(ui.detail_shot, 3, "backwards from the first wraps to the last");
+        ui.flip_shot(4, true);
+        assert_eq!(ui.detail_shot, 0, "forwards from the last wraps to the first");
+        // A stale index past the end is clamped before moving, not wrapped from nowhere.
+        ui.detail_shot = 99;
+        ui.flip_shot(4, true);
+        assert_eq!(ui.detail_shot, 0);
+        ui.detail_shot = 99;
+        ui.flip_shot(4, false);
+        assert_eq!(ui.detail_shot, 2);
+        ui.detail_shot = 0;
+        ui.flip_shot(1, true);
+        ui.flip_shot(0, false);
+        assert_eq!(ui.detail_shot, 0, "nothing to flip through");
+    }
+
+    #[test]
+    fn request_pictures_asks_once_and_retries_only_what_failed() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut ui = launcher(sent.clone());
+        let details = AppDetails::by_id("photocraft").expect("photocraft has a page");
+        assert!(details.shots.len() > 1);
+
+        ui.request_pictures("no-such-app");
+        assert!(sent.borrow().is_empty(), "an app without a page asks for nothing");
+
+        ui.request_pictures("photocraft");
+        assert_eq!(*sent.borrow(), vec![Command::FetchScreenshots { app: "photocraft".into() }]);
+        for shot in details.shots {
+            assert!(matches!(ui.pictures.get(&("photocraft".into(), shot.key.into())), Some(Picture::Loading)));
+        }
+        // Opening the page again while they are on their way asks for nothing new.
+        ui.request_pictures("photocraft");
+        assert_eq!(sent.borrow().len(), 1);
+
+        // One arrives, one fails: reopening retries the failure and leaves the rest alone.
+        let (ready, failed) = (details.shots[0].key, details.shots[1].key);
+        ui.pictures.insert(("photocraft".into(), ready.into()), Picture::Ready(vec![9].into()));
+        ui.pictures.insert(("photocraft".into(), failed.into()), Picture::Failed("offline".into()));
+        ui.request_pictures("photocraft");
+        assert_eq!(sent.borrow().len(), 2, "the retry is one more ask");
+        assert!(matches!(ui.pictures.get(&("photocraft".into(), ready.into())), Some(Picture::Ready(_))));
+        assert!(matches!(ui.pictures.get(&("photocraft".into(), failed.into())), Some(Picture::Loading)));
+    }
+
+    #[test]
+    fn failure_and_picture_source_read_the_picture_state() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut ui = launcher(sent);
+        assert_eq!(ui.failure("photocraft", "demo"), None);
+        assert!(ui.picture_source("photocraft", "demo").is_none());
+
+        ui.pictures.insert(("photocraft".into(), "demo".into()), Picture::Loading);
+        assert_eq!(ui.failure("photocraft", "demo"), None, "still on its way is not a failure");
+        assert!(ui.picture_source("photocraft", "demo").is_none());
+
+        ui.pictures.insert(("photocraft".into(), "demo".into()), Picture::Failed("offline".into()));
+        assert_eq!(ui.failure("photocraft", "demo").as_deref(), Some("offline"));
+        assert!(ui.picture_source("photocraft", "demo").is_none());
+
+        ui.pictures.insert(("photocraft".into(), "demo".into()), Picture::Ready(vec![1, 2].into()));
+        assert_eq!(ui.failure("photocraft", "demo"), None);
+        match ui.picture_source("photocraft", "demo") {
+            Some(egui::ImageSource::Bytes { uri, .. }) => {
+                assert_eq!(format!("{uri}"), "bytes://screenshots/photocraft/demo.jpg");
+            }
+            _ => panic!("a ready picture is a bytes source"),
+        }
+    }
+
+    #[test]
+    fn neighbour_apps_wrap_round_the_pages_and_skip_unknown_apps() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let ui = launcher(sent);
+        let ids: Vec<String> = ui.visible_ids().into_iter().filter(|i| AppDetails::by_id(i).is_some()).collect();
+        assert!(ids.len() > 2, "the suite has several pages: {ids:?}");
+        let (previous, next) = ui.neighbour_apps(&ids[0]);
+        assert_eq!(previous.as_deref(), Some(ids[ids.len() - 1].as_str()), "before the first is the last");
+        assert_eq!(next.as_deref(), Some(ids[1].as_str()));
+        let (previous, next) = ui.neighbour_apps(&ids[ids.len() - 1]);
+        assert_eq!(previous.as_deref(), Some(ids[ids.len() - 2].as_str()));
+        assert_eq!(next.as_deref(), Some(ids[0].as_str()), "after the last is the first");
+        assert_eq!(ui.neighbour_apps("no-such-app"), (None, None));
+    }
+
+    #[test]
+    fn details_keys_close_the_zoom_first_then_the_drawer_and_flip_pictures() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = Harness::builder().with_size(vec2(600.0, 400.0)).build_ui_state(
+            move |ui, state: &mut Option<LauncherUi>| {
+                if state.is_none() {
+                    *state = Some(launcher(sent.clone()));
+                }
+                let launcher = state.as_mut().unwrap();
+                let details = AppDetails::by_id("photocraft").unwrap();
+                launcher.details_keys(ui.ctx(), details, true);
+            },
+            None,
+        );
+        h.run_steps(2);
+        let launcher = h.state_mut().as_mut().unwrap();
+        launcher.detail = Some("photocraft".into());
+        launcher.detail_zoom = true;
+        launcher.detail_shot = 0;
+
+        press(&mut h, egui::Key::ArrowRight);
+        h.run_steps(1);
+        assert_eq!(h.state().as_ref().unwrap().detail_shot, 1);
+        press(&mut h, egui::Key::ArrowLeft);
+        h.run_steps(1);
+        assert_eq!(h.state().as_ref().unwrap().detail_shot, 0);
+
+        // Esc closes the enlarged picture first; the drawer stays.
+        press(&mut h, egui::Key::Escape);
+        h.run_steps(1);
+        let launcher = h.state().as_ref().unwrap();
+        assert!(!launcher.detail_zoom);
+        assert_eq!(launcher.detail.as_deref(), Some("photocraft"));
+        // A second Esc closes the drawer.
+        press(&mut h, egui::Key::Escape);
+        h.run_steps(1);
+        assert!(h.state().as_ref().unwrap().detail.is_none());
+
+        // Under a dialog the keys belong to the dialog.
+        let launcher = h.state_mut().as_mut().unwrap();
+        launcher.detail = Some("photocraft".into());
+        launcher.dialog = Some(Dialog::Settings);
+        press(&mut h, egui::Key::Escape);
+        h.run_steps(1);
+        assert_eq!(h.state().as_ref().unwrap().detail.as_deref(), Some("photocraft"));
+    }
+
+    #[test]
+    fn step_arrow_and_placeholder_draw_and_report_clicks() {
+        let mut h = Harness::builder().with_size(vec2(600.0, 300.0)).build_ui_state(
+            |ui, clicks: &mut Vec<&'static str>| {
+                if !fonts_ready(ui) {
+                    return;
+                }
+                let t = Tokens::DARK;
+                ui.horizontal(|ui| {
+                    if step_button(ui, true, "Prev app", &t) {
+                        clicks.push("prev");
+                    }
+                    if step_button(ui, false, "Next app", &t) {
+                        clicks.push("next");
+                    }
+                });
+                let rect = Rect::from_min_size(pos2(10.0, 80.0), vec2(ARROW, ARROW));
+                if arrow_button(ui, rect, Id::new("test-arrow"), false, "After", &t) {
+                    clicks.push("arrow");
+                }
+                placeholder(ui, Rect::from_min_size(pos2(10.0, 140.0), vec2(300.0, 60.0)), Id::new("test-loading"), None, &t, false);
+                placeholder(ui, Rect::from_min_size(pos2(10.0, 210.0), vec2(300.0, 60.0)), Id::new("test-failed"), Some("offline"), &t, true);
+            },
+            Vec::new(),
+        );
+        h.run_steps(2);
+        assert_eq!(h.get_by_label("Prev app").rect().height(), theme::CONTROL_H);
+        h.get_by_label("Next app").click();
+        h.run_steps(1);
+        h.get_by_label("After").click();
+        h.run_steps(1);
+        assert_eq!(*h.state(), vec!["next", "arrow"]);
+    }
+
+    #[test]
+    fn link_buttons_and_features_show_the_apps_links_and_feature_cells() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let ui = launcher(sent);
+        let app = ui.entries[0].app.clone();
+        let details = AppDetails::by_id("photocraft").unwrap();
+        let first_title = details.features[0].title;
+        let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui_state(
+            move |ui, _: &mut ()| {
+                if !fonts_ready(ui) {
+                    return;
+                }
+                link_buttons(ui, &app);
+                features(ui, details, &app, &Tokens::DARK);
+            },
+            (),
+        );
+        h.run_steps(2);
+        // Website, GitHub and Releases, each marked as opening the browser.
+        assert_eq!(h.query_all_by_label_contains("↗").count(), 3);
+        h.get_by_label_contains(first_title);
+    }
+}
