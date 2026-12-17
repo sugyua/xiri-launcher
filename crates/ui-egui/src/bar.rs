@@ -91,7 +91,7 @@ pub fn refresh_button(ui: &mut Ui, tip: &str, busy: bool) -> egui::Response {
 #[cfg(test)]
 mod tests {
     use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
 
     use super::*;
 
@@ -172,5 +172,31 @@ mod tests {
         h.get_by_label("Refresh").click();
         h.run_steps(2);
         assert_eq!(h.state().1, 2);
+    }
+
+    #[test]
+    fn selected_and_busy_states_are_exposed_to_assistive_tech() {
+        // The inverted square and the spinner are visual only; the accesskit tree has to carry
+        // the same facts, or a screen reader cannot tell the chosen view or a busy refresh.
+        let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
+            |ui, state: &mut (ViewMode, bool)| {
+                ui.horizontal(|ui| {
+                    view_toggle(ui, &mut state.0, ["Cards", "Table"]);
+                    refresh_button(ui, "Refresh", state.1);
+                });
+            },
+            (ViewMode::Grid, false),
+        );
+        h.run_steps(2);
+        assert_eq!(h.get_by_label("Cards").accesskit_node().is_selected(), Some(true));
+        assert_eq!(h.get_by_label("Table").accesskit_node().is_selected(), Some(false));
+        assert!(!h.get_by_label("Refresh").accesskit_node().is_disabled());
+
+        h.get_by_label("Table").click();
+        h.state_mut().1 = true;
+        h.run_steps(2);
+        assert_eq!(h.get_by_label("Cards").accesskit_node().is_selected(), Some(false));
+        assert_eq!(h.get_by_label("Table").accesskit_node().is_selected(), Some(true));
+        assert!(h.get_by_label("Refresh").accesskit_node().is_disabled());
     }
 }
