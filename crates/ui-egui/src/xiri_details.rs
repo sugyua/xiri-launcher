@@ -129,8 +129,12 @@ mod tests {
     }
 
     fn harness(windows: bool) -> Harness<'static, (LauncherUi, bool)> {
+        harness_app(app(windows))
+    }
+
+    fn harness_app(app: AppInfo) -> Harness<'static, (LauncherUi, bool)> {
         let ctx = egui::Context::default();
-        let ui = LauncherUi::new(&ctx, Box::new(FakeBackend { catalog: vec![app(windows)] }), Settings::default());
+        let ui = LauncherUi::new(&ctx, Box::new(FakeBackend { catalog: vec![app] }), Settings::default());
         // The first frame only attaches to the harness context (fonts exist from the next frame
         // on, as in the real shell); the drawer draws from the second frame.
         Harness::builder().with_size(egui::vec2(1200.0, 900.0)).build_ui_state(
@@ -210,9 +214,10 @@ mod tests {
     fn a_program_category_and_a_missing_manifest_draw_no_game_label() {
         // Anything that is not a game reads as a program, and no manifest error means no
         // error line at all (the fixture normally carries both).
-        let mut h = harness(false);
-        h.state_mut().0.entries[0].app.manifest.as_mut().unwrap().category = Category::Program;
-        h.state_mut().0.entries[0].app.manifest_error = None;
+        let mut program = app(false);
+        program.manifest.as_mut().unwrap().category = Category::Program;
+        program.manifest_error = None;
+        let mut h = harness_app(program);
         h.state_mut().0.detail = Some("destinia".into());
         h.run_steps(3);
         assert!(h.query_by_label(t("Program")).is_some());
@@ -221,8 +226,9 @@ mod tests {
 
         // Without a manifest there is no category to show, but the drawer still opens and
         // still warns that automatic installation is not configured.
-        let mut h = harness(false);
-        h.state_mut().0.entries[0].app.manifest = None;
+        let mut bare = app(false);
+        bare.manifest = None;
+        let mut h = harness_app(bare);
         h.state_mut().0.detail = Some("destinia".into());
         h.run_steps(3);
         assert!(h.query_by_label("Destinia Teste").is_some());
