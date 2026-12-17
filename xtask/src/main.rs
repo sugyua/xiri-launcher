@@ -205,6 +205,13 @@ mod tests {
         list.iter().map(|a| a.to_string()).collect()
     }
 
+    fn err_of(list: &[&str]) -> String {
+        match parse_action(&args(list)) {
+            Err(e) => e,
+            Ok(a) => format!("unexpected Ok: {a:?}"),
+        }
+    }
+
     #[test]
     fn dispatch_and_help() {
         assert_eq!(parse_action(&args(&[])), Ok(Action::Help));
@@ -221,7 +228,7 @@ mod tests {
         assert_eq!(parse_action(&args(&["local", "sync"])), Ok(Action::Local));
         // Case and spelling are exact: no fuzzy dispatch.
         for unknown in ["CI", "check", "versions", "--version", ""] {
-            let err = parse_action(&args(&[unknown])).expect_err(unknown);
+            let err = err_of(&[unknown]);
             assert!(err.starts_with(&format!("unknown command `{unknown}`\n\nusage:")), "{err}");
         }
         // The usage text names every dispatched command.
@@ -234,7 +241,7 @@ mod tests {
     fn ci_and_wasm_reject_extra_arguments() {
         for cmd in ["ci", "wasm"] {
             for extra in ["--release", "test", "--"] {
-                let err = parse_action(&args(&[cmd, extra])).expect_err(extra);
+                let err = err_of(&[cmd, extra]);
                 assert!(err.starts_with(&format!("unknown argument `{extra}` for `{cmd}`\n\nusage:")), "{err}");
             }
         }
