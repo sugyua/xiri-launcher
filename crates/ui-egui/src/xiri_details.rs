@@ -205,4 +205,54 @@ mod tests {
         );
         assert_eq!(h.state().0.detail.as_deref(), Some("destinia"));
     }
+
+    #[test]
+    fn a_program_category_and_a_missing_manifest_draw_no_game_label() {
+        // Anything that is not a game reads as a program, and no manifest error means no
+        // error line at all (the fixture normally carries both).
+        let mut h = harness(false);
+        h.state_mut().0.entries[0].app.manifest.as_mut().unwrap().category = Category::Program;
+        h.state_mut().0.entries[0].app.manifest_error = None;
+        h.state_mut().0.detail = Some("destinia".into());
+        h.run_steps(3);
+        assert!(h.query_by_label(t("Program")).is_some());
+        assert!(h.query_by_label(t("Game")).is_none());
+        assert!(h.query_by_label("erro único do manifesto").is_none());
+
+        // Without a manifest there is no category to show, but the drawer still opens and
+        // still warns that automatic installation is not configured.
+        let mut h = harness(false);
+        h.state_mut().0.entries[0].app.manifest = None;
+        h.state_mut().0.detail = Some("destinia".into());
+        h.run_steps(3);
+        assert!(h.query_by_label("Destinia Teste").is_some());
+        assert!(h.query_by_label(t("Program")).is_none());
+        assert!(h.query_by_label(t("Game")).is_none());
+        assert!(
+            h.query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn escape_closes_the_drawer_and_a_dated_release_shows_its_date() {
+        let mut h = harness(true);
+        let published_at = 1_700_000_000;
+        h.state_mut().0.entries[0].latest = Some(LatestRelease::Found(Release {
+            tag: "v2.0.0".into(),
+            version: version::parse("v2.0.0"),
+            notes: "Notas datadas".into(),
+            published_at: Some(published_at),
+            ..Release::default()
+        }));
+        h.state_mut().0.detail = Some("destinia".into());
+        h.run_steps(3);
+        assert!(h.query_by_label(&crate::views::date_text(published_at)).is_some());
+
+        // The modal's own close path (Esc / click outside) clears the detail like Close does.
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert!(h.state().0.detail.is_none());
+        assert!(h.query_by_label("Notas datadas").is_none());
+    }
 }
