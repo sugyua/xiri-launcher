@@ -555,7 +555,7 @@ mod tests {
     fn a_row_puts_the_control_beside_the_label_or_under_it() {
         let mut wide = Harness::builder().with_size(vec2(700.0, 200.0)).build_ui(|ui| {
             row(ui, "Short label", 100.0, &mut |ui| {
-                ui.button("Control");
+                let _ = ui.button("Control");
             });
         });
         wide.run_steps(2);
@@ -566,7 +566,7 @@ mod tests {
 
         let mut narrow = Harness::builder().with_size(vec2(240.0, 200.0)).build_ui(|ui| {
             row(ui, "A much longer label that will not fit", 150.0, &mut |ui| {
-                ui.button("Control");
+                let _ = ui.button("Control");
             });
         });
         narrow.run_steps(2);
