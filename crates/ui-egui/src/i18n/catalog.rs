@@ -199,3 +199,135 @@ pub(super) fn unescape(s: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_routes_each_context_to_its_own_lookup() {
+        let cat = Catalog::parse(
+            "\tOpen\tAbrir\n\
+             menu\tOpen\tAbrir (menu)\n\
+             dialog\tOpen\tAbrir (diálogo)\n\
+             @id\tcmd.open\tAbrir…\n\
+             @msg\tOpened\tAberto\n",
+        );
+        assert_eq!(cat.plain("Open"), Some("Abrir"));
+        // The same English word keeps a separate translation per context, and a context
+        // never leaks into the plain lookup (or the other way round).
+        assert_eq!(cat.contextual("menu", "Open"), Some("Abrir (menu)"));
+        assert_eq!(cat.contextual("dialog", "Open"), Some("Abrir (diálogo)"));
+        assert_eq!(cat.contextual("menu", "Close"), None);
+        assert_eq!(cat.contextual("unknown", "Open"), None);
+        assert_eq!(cat.id("cmd.open"), Some("Abrir…"));
+        assert_eq!(cat.id("cmd.close"), None);
+        assert_eq!(cat.message("Opened"), Some("Aberto".to_string()));
+        assert_eq!(cat.plain("Close"), None);
+        assert_eq!(cat.message("Closed"), None);
+    }
+
+    #[test]
+    fn parse_skips_comments_blanks_and_malformed_rows() {
+        let cat = Catalog::parse(
+            "# a comment\n\
+             \n\
+             \tOnly two fields\n\
+             \tToo\tmany\tfields\n\
+             no tabs at all\n\
+             \tKept\tMantido   \n",
+        );
+        // A malformed row is skipped, not fatal: the rows around it still load, and the
+        // trailing whitespace of a row is trimmed rather than kept in the translation.
+        assert_eq!(cat.plain("Kept"), Some("Mantido"));
+        assert_eq!(cat.plain("Only two fields"), None);
+        assert_eq!(cat.plain("Too"), None);
+        // An empty catalog (the built-in English) answers every lookup with `None`.
+        let empty = Catalog::parse("");
+        assert_eq!(empty.plain("Open"), None);
+        assert_eq!(empty.plural("one|other", 0), None);
+        assert_eq!(empty.message("Opened"), None);
+    }
+
+    #[test]
+    fn parse_unescapes_fields_and_keeps_unknown_escapes_literal() {
+        let cat = Catalog::parse("\tLine one\\nLine two\tLinha um\\nLinha dois\n\tTab\\there\tTab\\taqui\n\tBack\\\\slash\tBarra\\\\invertida\n");
+        assert_eq!(cat.plain("Line one\nLine two"), Some("Linha um\nLinha dois"));
+        assert_eq!(cat.plain("Tab\there"), Some("Tab\taqui"));
+        assert_eq!(cat.plain("Back\\slash"), Some("Barra\\invertida"));
+        // Only `\t`, `\n` and `\\` are escapes: anything else, and a trailing backslash,
+        // survives as written instead of eating the next character.
+        assert_eq!(unescape(r"keep \q and \"), r"keep \q and \");
+        assert_eq!(unescape(""), "");
+    }
+
+    #[test]
+    fn a_duplicate_key_keeps_the_last_row() {
+        let cat = Catalog::parse("\tOpen\tPrimeiro\n\tOpen\tSegundo\n");
+        assert_eq!(cat.plain("Open"), Some("Segundo"));
+    }
+
+    #[test]
+    fn plural_rows_hold_one_to_three_forms_and_clamp_the_index() {
+        let cat = Catalog::parse(
+            "@plural\t{n} app|{n} apps\t{n} app|{n} apps|{n} de apps\n\
+             @plural\t{n} thing|{n} things\t{n} coisa\n\
+             @plural\t{n} bad|{n} bads\ta|b|c|d\n",
+        );
+        assert_eq!(cat.plural("{n} app|{n} apps", 0), Some("{n} app"));
+        assert_eq!(cat.plural("{n} app|{n} apps", 1), Some("{n} apps"));
+        assert_eq!(cat.plural("{n} app|{n} apps", 2), Some("{n} de apps"));
+        // A row with fewer forms than the language's rule reuses its last form, so a
+        // one-form catalog answers every count instead of falling back to English.
+        assert_eq!(cat.plural("{n} thing|{n} things", 0), Some("{n} coisa"));
+        assert_eq!(cat.plural("{n} thing|{n} things", 2), Some("{n} coisa"));
+        // More than three forms is malformed: the row is skipped whole.
+        assert_eq!(cat.plural("{n} bad|{n} bads", 0), None);
+        assert_eq!(cat.plural("{n} missing|{n} missings", 1), None);
+    }
+
+    #[test]
+    fn message_templates_carry_their_values_into_the_translation() {
+        let cat = Catalog::parse("@msg\tCouldn't open {name}: {e}\tNão foi possível abrir {name}: {e}\n");
+        assert_eq!(cat.message("Couldn't open save.dat: permission denied"), Some("Não foi possível abrir save.dat: permission denied".to_string()));
+        // A message that does not fit the template's literal text is not translated.
+        assert_eq!(cat.message("Couldn't close save.dat: permission denied"), None);
+        // Each placeholder matches at least one character.
+        assert_eq!(cat.message("Couldn't open : permission denied"), None);
+        assert_eq!(cat.message("Couldn't open save.dat: "), None);
+    }
+
+    #[test]
+    fn message_prefers_an_exact_row_then_the_most_specific_template() {
+        let cat = Catalog::parse(
+            "@msg\tCouldn't open {name}\tNão abriu {name}\n\
+             @msg\tCouldn't open {name}: {e}\tNão abriu {name} ({e})\n\
+             @msg\tCouldn't open save.dat: locked\tO save está travado\n",
+        );
+        // The exact row wins over both templates it also fits.
+        assert_eq!(cat.message("Couldn't open save.dat: locked"), Some("O save está travado".to_string()));
+        // Otherwise the template spelling out more of the message wins, even though the
+        // shorter one is listed first and would also match (swallowing ": locked").
+        assert_eq!(cat.message("Couldn't open save.dat: locked by hand"), Some("Não abriu save.dat (locked by hand)".to_string()));
+        assert_eq!(cat.message("Couldn't open save.dat"), Some("Não abriu save.dat".to_string()));
+    }
+
+    #[test]
+    fn a_template_placeholder_takes_the_shortest_text_that_fits() {
+        let cat = Catalog::parse("@msg\t{name} and {other} end\t{other} e {name} fim\n");
+        // The first placeholder stops at the first " and "; the last takes the rest up
+        // to the final literal, " and " included.
+        assert_eq!(cat.message("ana and bia and caio end"), Some("bia and caio e ana fim".to_string()));
+    }
+
+    #[test]
+    fn unmatchable_templates_stay_exact_rows_only() {
+        // Adjacent placeholders can't be told apart, and an unclosed one never closes:
+        // neither becomes a template, but both rows still match their literal text.
+        let cat = Catalog::parse("@msg\t{a}{b} done\t{a}{b} feito\n@msg\tOpen {name\tAbrir {name\n");
+        assert_eq!(cat.message("{a}{b} done"), Some("{a}{b} feito".to_string()));
+        assert_eq!(cat.message("xy done"), None);
+        assert_eq!(cat.message("Open {name"), Some("Abrir {name".to_string()));
+        assert_eq!(cat.message("Open save.dat"), None);
+    }
+}
