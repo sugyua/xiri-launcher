@@ -45,6 +45,15 @@ fn identity(builder: TrayIconBuilder) -> TrayIconBuilder {
     if cfg!(any(target_os = "macos", target_os = "windows")) { builder } else { builder.with_id("xiri-launcher").with_title("Xiri Launcher") }
 }
 
+/// The tray tooltip: the app name alone, or with how many updates are waiting.
+fn tooltip(count: usize, lang: i18n::Lang) -> String {
+    if count == 0 {
+        "Xiri Launcher".to_string()
+    } else {
+        i18n::trn(lang, count as u64, "Xiri Launcher · {n} update available", "Xiri Launcher · {n} updates available")
+    }
+}
+
 impl Tray {
     /// Creates the tray icon. `wake` repaints the UI so it sees the action, even when hidden.
     /// `on_quit` runs when Quit is picked, before the UI can see it: the UI may never get to.
@@ -125,11 +134,7 @@ impl Tray {
             }
             self.language = lang.code().to_string();
         }
-        let tip = if count == 0 {
-            "Xiri Launcher".to_string()
-        } else {
-            i18n::trn(lang, count as u64, "Xiri Launcher · {n} update available", "Xiri Launcher · {n} updates available")
-        };
+        let tip = tooltip(count, lang);
         if tip != self.tooltip {
             let _ = self.icon.set_tooltip(Some(&tip));
             self.tooltip = tip;
@@ -156,5 +161,24 @@ mod tests {
         } else {
             assert_eq!(id.as_ref(), "xiri-launcher");
         }
+    }
+
+    #[test]
+    fn the_bundled_tray_icon_decodes() {
+        // The mark is compiled in, so this only fails if the asset or its format breaks.
+        assert!(load_icon().is_ok());
+        assert!(load_icon().is_ok(), "loading it again works too");
+    }
+
+    #[test]
+    fn the_tooltip_names_the_app_and_counts_waiting_updates() {
+        let lang = i18n::current();
+        assert_eq!(tooltip(0, lang), "Xiri Launcher");
+        let one = tooltip(1, lang);
+        let two = tooltip(2, lang);
+        assert!(one.contains('1'), "{one}");
+        assert!(two.contains('2'), "{two}");
+        assert_ne!(one, two, "singular and plural read differently");
+        assert!(tooltip(10, lang).contains("10"));
     }
 }
