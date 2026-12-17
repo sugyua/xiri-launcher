@@ -250,8 +250,9 @@ mod tests {
         });
         assert!(ran.get(), "the body is drawn");
         let (body_width, body_top) = seen.borrow().expect("body ran");
-        // Inside the hairline box: the full width less the box margins (14 a side).
-        assert_eq!(body_width, 800.0 - 28.0);
+        // Inside the hairline box: the full width less the box margins (14 a side) and the
+        // 1 px stroke on each side.
+        assert_eq!(body_width, 800.0 - 30.0);
         assert!(body_top > 12.0, "below the box top margin and heading: {body_top}");
         // The panel leaves its 14 px gap after the box, so the next section does not touch it.
         assert!(after > body_top + 14.0, "{after} vs body at {body_top}");
