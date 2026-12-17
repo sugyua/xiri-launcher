@@ -107,10 +107,14 @@ mod tests {
 
     use super::*;
 
-    /// One frame in a window of `w` x `h`, returning what `f` made of its `Ui`.
+    /// One frame in a window of `w` x `h`, returning what `f` made of its `Ui`. The launcher's
+    /// font families (display, mono) are installed first and bind from the next frame on, so
+    /// the frame that draws is the second one.
     fn in_window<T>(w: f32, h: f32, f: impl FnOnce(&mut Ui) -> T) -> T {
         let ctx = Context::default();
+        theme::install_fonts(&ctx, None);
         let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(w, h))), ..Default::default() };
+        ctx.run_ui(raw.clone(), |_| {}).drop_without_applying_deltas();
         let seen = Rc::new(RefCell::new(None));
         let slot = Rc::clone(&seen);
         let mut f = Some(f);
