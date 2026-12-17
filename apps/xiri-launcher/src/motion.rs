@@ -110,4 +110,24 @@ mod tests {
         assert!(!animations_off(&[]));
         assert!(!animations_off(&[0x90, 0x12, 0x03, 0x80]));
     }
+
+    #[test]
+    fn only_bit_33_of_the_mask_matters() {
+        // Every other bit set, in this byte and the ones before it: bit 33 alone decides.
+        assert!(!animations_off(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]));
+        assert!(animations_off(&[0xFF, 0xFF, 0xFF, 0xFF, 0b1111_1101, 0xFF, 0xFF, 0xFF]));
+        // And with every other bit clear, the same.
+        assert!(!animations_off(&[0, 0, 0, 0, 0b10, 0, 0, 0]));
+        assert!(animations_off(&[0, 0, 0, 0, 0, 0, 0, 0]));
+    }
+
+    #[test]
+    fn a_mask_just_long_enough_or_longer_than_usual_reads_the_same() {
+        // Five bytes is exactly enough to hold bit 33.
+        assert!(!animations_off(&[0x9E, 0x1E, 0x07, 0x80, 0x12]));
+        assert!(animations_off(&[0x90, 0x12, 0x03, 0x80, 0x10]));
+        // Bytes past the usual eight change nothing, whatever they hold.
+        assert!(!animations_off(&[0x9E, 0x1E, 0x07, 0x80, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00]));
+        assert!(animations_off(&[0x90, 0x12, 0x03, 0x80, 0x10, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]));
+    }
 }
