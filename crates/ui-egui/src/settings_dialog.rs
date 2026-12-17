@@ -294,7 +294,7 @@ impl LauncherUi {
 #[cfg(test)]
 mod tests {
     use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
     use xiri_launcher_core::platform::{Arch, Platform};
     use xiri_launcher_core::protocol::{Backend, Capabilities, Command, Event};
 
