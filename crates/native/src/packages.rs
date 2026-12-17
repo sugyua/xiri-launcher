@@ -33,9 +33,7 @@ pub fn parse_dpkg(text: &str) -> Vec<(String, String)> {
 
 /// `rpm -qa --qf '%{NAME}|%{VERSION}\n'`.
 pub fn parse_rpm(text: &str) -> Vec<(String, String)> {
-    text.lines()
-        .filter_map(|line| line.split_once('|').and_then(|(n, v)| (!n.is_empty()).then(|| (n.to_string(), v.to_string()))))
-        .collect()
+    text.lines().filter_map(|line| line.split_once('|').and_then(|(n, v)| (!n.is_empty()).then(|| (n.to_string(), v.to_string())))).collect()
 }
 
 /// `pacman -Q`: `name version` per line.
