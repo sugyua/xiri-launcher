@@ -290,3 +290,297 @@ impl LauncherUi {
         self.settings.theme = theme_choice;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use xiri_launcher_core::platform::{Arch, Platform};
+    use xiri_launcher_core::protocol::{Backend, Capabilities, Command, Event};
+
+    use super::*;
+
+    const WIN: Option<Platform> = Some(Platform { os: Os::Windows, arch: Arch::X64 });
+    const LINUX: Option<Platform> = Some(Platform { os: Os::Linux, arch: Arch::X64 });
+    const MAC: Option<Platform> = Some(Platform { os: Os::MacOs, arch: Arch::Arm64 });
+
+    #[derive(Default)]
+    struct FakeHost {
+        tray: bool,
+        desktops: bool,
+        login: Option<bool>,
+        login_error: Option<String>,
+        login_calls: Vec<bool>,
+        quits: usize,
+        folder: Option<String>,
+    }
+
+    impl Host for FakeHost {
+        fn has_tray(&self) -> bool {
+            self.tray
+        }
+        fn has_desktops(&self) -> bool {
+            self.desktops
+        }
+        fn login_item(&self) -> Option<bool> {
+            self.login
+        }
+        fn set_login_item(&mut self, on: bool) -> Result<(), String> {
+            self.login_calls.push(on);
+            match &self.login_error {
+                Some(e) => Err(e.clone()),
+                None => {
+                    self.login = Some(on);
+                    Ok(())
+                }
+            }
+        }
+        fn pick_folder(&mut self, _initial: Option<&str>) -> Option<String> {
+            self.folder.clone()
+        }
+        fn quit(&mut self) {
+            self.quits += 1;
+        }
+    }
+
+    struct FakeBackend {
+        manage_apps: bool,
+        platform: Option<Platform>,
+        dynamic: bool,
+    }
+
+    impl Backend for FakeBackend {
+        fn dynamic_catalog(&self) -> bool {
+            self.dynamic
+        }
+        fn send(&mut self, _command: Command) {}
+        fn poll(&mut self) -> Vec<Event> {
+            Vec::new()
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities { manage_apps: self.manage_apps, reveal_label: "Show", self_update: false }
+        }
+        fn platform(&self) -> Option<Platform> {
+            self.platform
+        }
+        fn now(&self) -> i64 {
+            0
+        }
+    }
+
+    type State = (Option<LauncherUi>, FakeHost, bool);
+
+    fn settings() -> Settings {
+        Settings { language: "en".into(), preferred_kinds: Vec::new(), ..Settings::default() }
+    }
+
+    fn harness(manage_apps: bool, platform: Option<Platform>, dynamic: bool, settings: Settings, host: FakeHost) -> Harness<'static, State> {
+        Harness::builder().with_size(vec2(1200.0, 1000.0)).build_ui_state(
+            move |ui, state: &mut State| {
+                if state.0.is_none() {
+                    let backend = FakeBackend { manage_apps, platform, dynamic };
+                    state.0 = Some(LauncherUi::new(ui.ctx(), Box::new(backend), settings.clone()));
+                    return; // the launcher's fonts bind from the next frame
+                }
+                let (launcher, host, close) = state;
+                *close = launcher.as_mut().unwrap().settings_dialog(ui, host);
+            },
+            (None, host, false),
+        )
+    }
+
+    /// A combo box carries its selected text as its value, not its label.
+    fn click_combo(h: &Harness<'_, State>, value: &str) {
+        h.query_all_by_role(egui::accesskit::Role::ComboBox)
+            .find(|n| n.accesskit_node().value().as_deref() == Some(value))
+            .unwrap_or_else(|| panic!("no combo box showing {value:?}"))
+            .click();
+    }
+
+    fn launcher<'a>(h: &'a mut Harness<'_, State>) -> &'a mut LauncherUi {
+        h.state_mut().0.as_mut().unwrap()
+    }
+
+    #[test]
+    fn done_closes_and_quit_only_quits_when_apps_are_managed() {
+        let mut h = harness(true, WIN, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        for panel in ["Language", "Updates", "Appearance", "Default install folder", "Installing on Windows", "Community"] {
+            h.get_by_label(panel);
+        }
+        h.get_by_label("Programs and games by sugyua");
+        assert!(!h.state().2, "nothing closes the dialog on its own");
+        h.get_by_label("Quit Xiri Launcher").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1.quits, 1);
+        assert!(!h.state().2, "quitting is the host's business, not a close");
+        h.get_by_label("Done").click();
+        h.run_steps(1);
+        assert!(h.state().2, "Done asks to close");
+
+        // A download-only build has nothing to quit from here.
+        let mut h = harness(false, WIN, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        assert!(h.query_by_label("Quit Xiri Launcher").is_none());
+        assert!(h.query_by_label("Default install folder").is_none(), "no install panels without managed apps");
+        assert!(h.query_by_label("Automatically download and install updates").is_none());
+        h.get_by_label("Done").click();
+        h.run_steps(1);
+        assert!(h.state().2);
+    }
+
+    #[test]
+    fn update_choices_write_back_to_the_settings() {
+        let mut h = harness(true, WIN, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        assert_eq!(launcher(&mut h).settings.check_every, CheckEvery::Hour);
+        click_combo(&h, "Automatically");
+        h.run_steps(2);
+        h.get_by_label("Only when I ask").click();
+        h.run_steps(2);
+        assert_eq!(launcher(&mut h).settings.check_every, CheckEvery::Never);
+
+        assert!(launcher(&mut h).settings.notify && !launcher(&mut h).settings.auto_update && !launcher(&mut h).settings.prereleases);
+        h.get_by_label("Notify me when an installed app has an update").click();
+        h.get_by_label("Automatically download and install updates").click();
+        h.get_by_label("Include pre-releases (betas and release candidates)").click();
+        h.run_steps(2);
+        let s = &launcher(&mut h).settings;
+        assert!(!s.notify && s.auto_update && s.prereleases, "every checkbox lands in the settings");
+
+        // The dynamic catalog has no pre-release choice to offer.
+        let mut h = harness(true, WIN, true, settings(), FakeHost::default());
+        h.run_steps(3);
+        assert!(h.query_by_label("Include pre-releases (betas and release candidates)").is_none());
+        h.get_by_label("Installing on Windows");
+        h.get_by_label_contains("verified portable ZIP packages");
+        assert!(h.query_by_label("Default install folder").is_none());
+    }
+
+    #[test]
+    fn appearance_cells_and_the_language_list() {
+        let mut h = harness(true, MAC, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        assert_eq!(launcher(&mut h).settings.theme, ThemeChoice::System);
+        h.get_by_label("Dark").click();
+        h.run_steps(2);
+        assert_eq!(launcher(&mut h).settings.theme, ThemeChoice::Dark);
+        h.get_by_label("Light").click();
+        h.run_steps(2);
+        assert_eq!(launcher(&mut h).settings.theme, ThemeChoice::Light);
+
+        // Opening the language list offers Auto plus every registered language; picking the
+        // language already in use changes nothing (and leaves the global UI language alone).
+        click_combo(&h, "English");
+        h.run_steps(2);
+        h.get_by_label("Auto");
+        h.get_by_label("Português (Brasil)");
+        h.get_by_label("Japanese");
+        assert_eq!(launcher(&mut h).settings.language, "en");
+    }
+
+    #[test]
+    fn install_panels_normalise_the_preferred_kind_per_platform() {
+        // Windows: an empty or foreign preference reads as the installer, and opening the
+        // dialog writes that back; a portable preference is kept as it is.
+        let mut h = harness(true, WIN, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        assert_eq!(launcher(&mut h).settings.preferred_kinds, vec![PackageKind::Msi]);
+        assert!(launcher(&mut h).settings.install_locations.root.is_none(), "an empty folder field means the system default");
+
+        let foreign = Settings { preferred_kinds: vec![PackageKind::Deb], ..settings() };
+        let mut h = harness(true, WIN, false, foreign, FakeHost::default());
+        h.run_steps(3);
+        assert_eq!(launcher(&mut h).settings.preferred_kinds, vec![PackageKind::Msi]);
+
+        let portable = Settings { preferred_kinds: vec![PackageKind::PortableZip, PackageKind::Msi], ..settings() };
+        let mut h = harness(true, WIN, false, portable, FakeHost::default());
+        h.run_steps(3);
+        assert_eq!(launcher(&mut h).settings.preferred_kinds, vec![PackageKind::PortableZip], "only the first kind is the preference");
+
+        // Browsing for the default folder stores the pick; Use default clears it again.
+        let host = FakeHost { folder: Some("/picked/apps".into()), ..FakeHost::default() };
+        let mut h = harness(true, WIN, false, settings(), host);
+        h.run_steps(3);
+        h.get_by_label("Browse…").click();
+        h.run_steps(2);
+        assert_eq!(launcher(&mut h).settings.install_locations.root.as_deref(), Some("/picked/apps"));
+        h.get_by_label("Use default").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).settings.install_locations.root.is_none());
+
+        // Linux keeps an empty preference empty (the system package) and a chosen kind as-is.
+        let mut h = harness(true, LINUX, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        h.get_by_label("Installing on Linux");
+        h.get_by_label_contains("On Linux, custom folders use AppImage format.");
+        assert!(launcher(&mut h).settings.preferred_kinds.is_empty());
+        let deb = Settings { preferred_kinds: vec![PackageKind::Deb], ..settings() };
+        let mut h = harness(true, LINUX, false, deb, FakeHost::default());
+        h.run_steps(3);
+        assert_eq!(launcher(&mut h).settings.preferred_kinds, vec![PackageKind::Deb]);
+
+        // macOS manages the folder but offers no kind choice.
+        let mut h = harness(true, MAC, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        h.get_by_label("Default install folder");
+        assert!(h.query_by_label("Install new apps as").is_none());
+    }
+
+    #[test]
+    fn background_panel_only_shows_what_the_host_supports() {
+        // No tray, no desktops, no login item: no empty box.
+        let mut h = harness(true, MAC, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        assert!(h.query_by_label("Running in the background").is_none());
+
+        let host = FakeHost { tray: true, desktops: true, login: Some(false), ..FakeHost::default() };
+        let mut h = harness(true, MAC, false, settings(), host);
+        h.run_steps(3);
+        h.get_by_label("Running in the background");
+        assert!(launcher(&mut h).settings.close_to_tray && launcher(&mut h).settings.show_on_current_desktop);
+        h.get_by_label("Keep running in the tray when the window is closed").click();
+        h.get_by_label("Show the window on the current desktop").click();
+        h.get_by_label("Start Xiri Launcher when I log in").click();
+        h.run_steps(2);
+        let s = &launcher(&mut h).settings;
+        assert!(!s.close_to_tray && !s.show_on_current_desktop);
+        assert_eq!(h.state().1.login_calls, vec![true]);
+        assert_eq!(h.state().1.login, Some(true));
+
+        // A login item the host refuses becomes a toast, not a silent failure.
+        let host = FakeHost { login: Some(true), login_error: Some("nope".into()), ..FakeHost::default() };
+        let mut h = harness(true, MAC, false, settings(), host);
+        h.run_steps(3);
+        h.get_by_label("Start Xiri Launcher when I log in").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1.login_calls, vec![false]);
+        let toasts = &launcher(&mut h).toasts;
+        assert_eq!(toasts.len(), 1);
+        assert!(toasts[0].error && toasts[0].text.contains("nope"), "{}", toasts[0].text);
+    }
+
+    #[test]
+    fn a_row_puts_the_control_beside_the_label_or_under_it() {
+        let mut wide = Harness::builder().with_size(vec2(700.0, 200.0)).build_ui(|ui| {
+            row(ui, "Short label", 100.0, &mut |ui| {
+                let _ = ui.button("Control");
+            });
+        });
+        wide.run_steps(2);
+        let label = wide.get_by_label("Short label").rect();
+        let control = wide.get_by_label("Control").rect();
+        assert!(control.left() > label.right(), "wide enough: side by side");
+        assert!((control.center().y - label.center().y).abs() < 12.0, "and on the same line");
+
+        let mut narrow = Harness::builder().with_size(vec2(240.0, 200.0)).build_ui(|ui| {
+            row(ui, "A much longer label that will not fit", 150.0, &mut |ui| {
+                let _ = ui.button("Control");
+            });
+        });
+        narrow.run_steps(2);
+        let label = narrow.get_by_label("A much longer label that will not fit").rect();
+        let control = narrow.get_by_label("Control").rect();
+        assert!(control.top() >= label.bottom(), "too narrow: the control drops under the label");
+    }
+}
