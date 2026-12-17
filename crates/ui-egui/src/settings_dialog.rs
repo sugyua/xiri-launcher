@@ -389,6 +389,14 @@ mod tests {
         )
     }
 
+    /// A combo box carries its selected text as its value, not its label.
+    fn click_combo(h: &Harness<'_, State>, value: &str) {
+        h.query_all_by_role(egui::accesskit::Role::ComboBox)
+            .find(|n| n.accesskit_node().value().as_deref() == Some(value))
+            .unwrap_or_else(|| panic!("no combo box showing {value:?}"))
+            .click();
+    }
+
     fn launcher<'a>(h: &'a mut Harness<'_, State>) -> &'a mut LauncherUi {
         h.state_mut().0.as_mut().unwrap()
     }
@@ -426,7 +434,7 @@ mod tests {
         let mut h = harness(true, WIN, false, settings(), FakeHost::default());
         h.run_steps(3);
         assert_eq!(launcher(&mut h).settings.check_every, CheckEvery::Hour);
-        h.get_by_label("Automatically").click();
+        click_combo(&h, "Automatically");
         h.run_steps(2);
         h.get_by_label("Only when I ask").click();
         h.run_steps(2);
@@ -463,7 +471,7 @@ mod tests {
 
         // Opening the language list offers Auto plus every registered language; picking the
         // language already in use changes nothing (and leaves the global UI language alone).
-        h.get_by_label("English").click();
+        click_combo(&h, "English");
         h.run_steps(2);
         h.get_by_label("Auto");
         h.get_by_label("Português (Brasil)");
