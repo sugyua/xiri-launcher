@@ -178,6 +178,7 @@ mod tests {
     fn selected_and_busy_states_are_exposed_to_assistive_tech() {
         // The inverted square and the spinner are visual only; the accesskit tree has to carry
         // the same facts, or a screen reader cannot tell the chosen view or a busy refresh.
+        // egui maps WidgetInfo::selected onto the toggled state, not is_selected.
         let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
             |ui, state: &mut (ViewMode, bool)| {
                 ui.horizontal(|ui| {
@@ -188,15 +189,15 @@ mod tests {
             (ViewMode::Grid, false),
         );
         h.run_steps(2);
-        assert_eq!(h.get_by_label("Cards").accesskit_node().is_selected(), Some(true));
-        assert_eq!(h.get_by_label("Table").accesskit_node().is_selected(), Some(false));
+        assert_eq!(h.get_by_label("Cards").accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
+        assert_eq!(h.get_by_label("Table").accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
         assert!(!h.get_by_label("Refresh").accesskit_node().is_disabled());
 
         h.get_by_label("Table").click();
         h.state_mut().1 = true;
         h.run_steps(2);
-        assert_eq!(h.get_by_label("Cards").accesskit_node().is_selected(), Some(false));
-        assert_eq!(h.get_by_label("Table").accesskit_node().is_selected(), Some(true));
+        assert_eq!(h.get_by_label("Cards").accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
+        assert_eq!(h.get_by_label("Table").accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
         assert!(h.get_by_label("Refresh").accesskit_node().is_disabled());
     }
 }
