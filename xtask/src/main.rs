@@ -116,11 +116,7 @@ pub fn cargo() -> Command {
 fn run(mut cmd: Command, what: &str) -> Result<(), String> {
     eprintln!("$ {what}");
     let status = cmd.status().map_err(|e| format!("{what}: failed to spawn: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("{what}: exited with {status}"))
-    }
+    if status.success() { Ok(()) } else { Err(format!("{what}: exited with {status}")) }
 }
 
 fn cargo_step(args: &[&str]) -> Result<(), String> {
@@ -152,11 +148,7 @@ fn wasm_report(results: &[(&str, bool)]) -> String {
 
 fn wasm_failure(results: &[(&str, bool)]) -> Option<String> {
     let failed = results.iter().filter(|r| !r.1).count();
-    if failed == 0 {
-        None
-    } else {
-        Some(format!("{failed} crate(s) failed the wasm check"))
-    }
+    if failed == 0 { None } else { Some(format!("{failed} crate(s) failed the wasm check")) }
 }
 
 fn ci_failure_summary(done: &[&str], name: &str, error: &str, remaining: &[&str]) -> String {
