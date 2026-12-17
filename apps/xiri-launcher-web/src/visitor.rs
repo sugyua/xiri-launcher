@@ -6,21 +6,46 @@
 use xiri_launcher_core::{Arch, Os, Platform};
 
 /// The `?lang=xx` tags in `href`, in order, as `XIRI_LAUNCHER_LOCALE` does on the desktop.
-/// A `?` inside the fragment is not a query, and the fragment is not part of a tag.
+/// A `?` inside the fragment is not a query, and the fragment is not part of a tag. Keys and
+/// values are percent-decoded, as a shared link may carry `?lang=pt%2DBR`.
 pub(crate) fn lang_tags_from_href(href: &str) -> Vec<String> {
     let href = href.split('#').next().unwrap_or(href);
     let Some((_, query)) = href.split_once('?') else { return Vec::new() };
     query
         .split('&')
         .filter_map(|pair| pair.split_once('='))
-        .filter(|(key, value)| *key == "lang" && !value.is_empty())
-        .map(|(_, value)| value.to_string())
+        .filter(|(key, _)| percent_decode(key) == "lang")
+        .map(|(_, value)| percent_decode(value))
+        .filter(|value| !value.is_empty())
         .collect()
+}
+
+/// `%XX` escapes as the bytes they name; a `%` not followed by two hex digits stays literal.
+/// `+` stays literal too: this is a URL query, not a form submission.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+        if bytes[i] == b'%'
+            && let (Some(hi), Some(lo)) = (bytes.get(i + 1).copied().and_then(hex), bytes.get(i + 2).copied().and_then(hex))
+        {
+            out.push(hi * 16 + lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The visitor's OS and CPU, as far as the user agent says. Phones and tablets name desktop
 /// systems they cannot run downloads for (an iPhone claims "like Mac OS X", Android claims
-/// Linux), so they get no platform rather than the wrong download.
+/// Linux), so they get no platform rather than the wrong download. The same goes for a CPU the
+/// downloads do not cover (32-bit ARM, POWER, s390x…): naming one is not a reason to offer x64.
+/// Only a desktop that names no CPU at all reads as x64, as most Windows and Mac agents do.
 pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     let ua = user_agent.to_lowercase();
     if ["iphone", "ipad", "ipod", "android", "windows phone"].iter().any(|mobile| ua.contains(mobile)) {
@@ -39,10 +64,14 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     };
     let arch = if ua.contains("aarch64") || ua.contains("arm64") || ua.contains("armv8") {
         Arch::Arm64
-    } else if ua.contains("riscv") {
+    } else if ua.contains("riscv64") {
         Arch::Riscv64
     } else if ua.contains("i686") || ua.contains("i386") {
         Arch::X86
+    } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loongarch", "ia64"].iter().any(|cpu| ua.contains(cpu)) {
+        // A named CPU with no download: no platform, not the x64 default below. "arm" alone
+        // lands here because the 64-bit spellings were claimed above; what is left is 32-bit.
+        return None;
     } else {
         Arch::X64
     };
@@ -70,6 +99,34 @@ mod tests {
     }
 
     #[test]
+    fn malformed_pairs_are_skipped_without_losing_their_neighbours() {
+        // No '=', empty pairs and a trailing '&' carry no tag; the real ones still arrive.
+        assert_eq!(lang_tags_from_href("https://example.test/?lang&lang=ru&&tema&lang=pt&"), ["ru", "pt"]);
+        // The key is exact and case-sensitive, and a second '?' is part of the value it lands in.
+        assert_eq!(lang_tags_from_href("https://example.test/?Lang=ru& lang=pt"), Vec::<String>::new());
+        assert_eq!(lang_tags_from_href("https://example.test/?tema=a?lang=ru"), Vec::<String>::new());
+        assert_eq!(lang_tags_from_href("https://example.test/?lang=pt?x"), ["pt?x"]);
+        // An '=' inside the value stays in the value; only the first one splits the pair.
+        assert_eq!(lang_tags_from_href("https://example.test/?lang=pt=BR"), ["pt=BR"]);
+        // A query with nothing in it, and a '?' with no query at all.
+        assert_eq!(lang_tags_from_href("https://example.test/?"), Vec::<String>::new());
+        assert_eq!(lang_tags_from_href("https://example.test/?#secao"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn percent_escapes_in_a_shared_link_are_decoded() {
+        assert_eq!(lang_tags_from_href("https://example.test/?lang=pt%2DBR"), ["pt-BR"]);
+        assert_eq!(lang_tags_from_href("https://example.test/?l%61ng=%72%75"), ["ru"]);
+        // A '%' that names no byte stays literal, as does '+': neither is a language tag, and
+        // both are left for the tag parser to reject rather than silently rewritten here.
+        assert_eq!(lang_tags_from_href("https://example.test/?lang=pt%2"), ["pt%2"]);
+        assert_eq!(lang_tags_from_href("https://example.test/?lang=pt%ZZ"), ["pt%ZZ"]);
+        assert_eq!(lang_tags_from_href("https://example.test/?lang=pt+BR"), ["pt+BR"]);
+        // Escapes that decode to non-UTF-8 bytes do not panic; the tag simply will not match.
+        assert_eq!(lang_tags_from_href("https://example.test/?lang=%FF"), ["\u{fffd}"]);
+    }
+
+    #[test]
     fn desktop_user_agents_name_their_platform() {
         let cases = [
             ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
@@ -80,6 +137,11 @@ mod tests {
             ("Mozilla/5.0 (X11; Linux riscv64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::Riscv64 }),
             // Case does not matter, and a desktop that names no CPU reads as x64.
             ("MOZILLA/5.0 (WINDOWS NT 10.0) APPLEWEBKIT/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
+            ("Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::Arm64 }),
+            ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", Platform { os: Os::MacOs, arch: Arch::X64 }),
+            ("Mozilla/5.0 (X11; Linux armv8l; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::Arm64 }),
+            ("Mozilla/5.0 (X11; Linux i386; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X86 }),
+            ("Mozilla/5.0 (X11; FreeBSD arm64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::FreeBsd, arch: Arch::Arm64 }),
         ];
         for (ua, platform) in cases {
             assert_eq!(platform_from_user_agent(ua), Some(platform), "{ua}");
@@ -96,6 +158,24 @@ mod tests {
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
+        ] {
+            assert_eq!(platform_from_user_agent(ua), None, "{ua}");
+        }
+    }
+
+    #[test]
+    fn a_named_cpu_without_a_download_gets_no_platform_not_x64() {
+        for ua in [
+            "Mozilla/5.0 (X11; Linux armv7l; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux armv6l; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (Windows NT 6.3; ARM) AppleWebKit/537.36",
+            "Mozilla/5.0 (X11; Linux ppc64le; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux s390x; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux mips64; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux riscv32; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux loongarch64; rv:128.0) Gecko/20100101 Firefox/128.0",
+            // A phone naming a desktop system and a 32-bit CPU is still a phone.
+            "Mozilla/5.0 (iPod touch; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15",
         ] {
             assert_eq!(platform_from_user_agent(ua), None, "{ua}");
         }
