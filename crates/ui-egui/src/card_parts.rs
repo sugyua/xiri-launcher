@@ -127,4 +127,37 @@ mod tests {
         let text = last_updated(&entry(None, found("v0.5.0", Some(1_782_864_000)))).expect("a dated release");
         assert!(text.contains("2026"), "{text}");
     }
+
+    /// Height `blurb` takes in a window `w` wide, measured by the cursor it leaves behind.
+    fn blurb_height(w: f32, text: &str, rows: usize) -> f32 {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, 400.0))), ..Default::default() };
+        let seen = Rc::new(RefCell::new(0.0f32));
+        let slot = Rc::clone(&seen);
+        let text = text.to_string();
+        ctx.run_ui(raw, |ui| {
+            let top = ui.cursor().top();
+            blurb(ui, &text, Color32::WHITE, rows);
+            *slot.borrow_mut() = ui.cursor().top() - top;
+        })
+        .drop_without_applying_deltas();
+        *seen.borrow()
+    }
+
+    #[test]
+    fn blurb_never_takes_more_rows_than_asked() {
+        let long = "uma descrição bem longa que não cabe numa linha só de jeito nenhum,                     por mais que o cartão tente, e continua por várias linhas seguidas";
+        let one = blurb_height(160.0, long, 1);
+        let two = blurb_height(160.0, long, 2);
+        let many = blurb_height(160.0, long, 10);
+        assert!(one > 0.0, "one row still draws");
+        assert!(two > one, "two rows are taller than one: {two} vs {one}");
+        assert!(many > two, "the cap, not the text, was binding at two rows: {many} vs {two}");
+        // A short text is one row however many rows it is allowed.
+        assert_eq!(blurb_height(400.0, "curto", 3), blurb_height(400.0, "curto", 1));
+        // Room to spare: the same long text fits in fewer rows, so it is shorter.
+        assert!(blurb_height(800.0, long, 10) < many);
+    }
 }
