@@ -632,6 +632,12 @@ mod tests {
         }
     }
 
+
+    /// One key press in the next frame, as the platform sends it.
+    fn press(h: &mut Harness<'_, Option<LauncherUi>>, key: egui::Key) {
+        h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
+    }
+
     #[test]
     fn picture_from_result_keeps_bytes_or_the_reason() {
         match Picture::from_result(Ok(vec![1, 2, 3])) {
@@ -759,21 +765,21 @@ mod tests {
         launcher.detail_zoom = true;
         launcher.detail_shot = 0;
 
-        h.press_key(egui::Key::ArrowRight);
+        press(&mut h, egui::Key::ArrowRight);
         h.run_steps(1);
         assert_eq!(h.state().as_ref().unwrap().detail_shot, 1);
-        h.press_key(egui::Key::ArrowLeft);
+        press(&mut h, egui::Key::ArrowLeft);
         h.run_steps(1);
         assert_eq!(h.state().as_ref().unwrap().detail_shot, 0);
 
         // Esc closes the enlarged picture first; the drawer stays.
-        h.press_key(egui::Key::Escape);
+        press(&mut h, egui::Key::Escape);
         h.run_steps(1);
         let launcher = h.state().as_ref().unwrap();
         assert!(!launcher.detail_zoom);
         assert_eq!(launcher.detail.as_deref(), Some("photocraft"));
         // A second Esc closes the drawer.
-        h.press_key(egui::Key::Escape);
+        press(&mut h, egui::Key::Escape);
         h.run_steps(1);
         assert!(h.state().as_ref().unwrap().detail.is_none());
 
@@ -781,7 +787,7 @@ mod tests {
         let launcher = h.state_mut().as_mut().unwrap();
         launcher.detail = Some("photocraft".into());
         launcher.dialog = Some(Dialog::Settings);
-        h.press_key(egui::Key::Escape);
+        press(&mut h, egui::Key::Escape);
         h.run_steps(1);
         assert_eq!(h.state().as_ref().unwrap().detail.as_deref(), Some("photocraft"));
     }
