@@ -23,7 +23,7 @@ pub fn parse_dpkg(text: &str) -> Vec<(String, String)> {
             match (f.next(), f.next(), f.next()) {
                 (Some(name), Some("installed"), Some(ver)) => {
                     let name = name.split_once(':').map(|(n, _)| n).unwrap_or(name);
-                    Some((name.to_string(), ver.to_string()))
+                    (!name.is_empty()).then(|| (name.to_string(), ver.to_string()))
                 }
                 _ => None,
             }
@@ -33,7 +33,9 @@ pub fn parse_dpkg(text: &str) -> Vec<(String, String)> {
 
 /// `rpm -qa --qf '%{NAME}|%{VERSION}\n'`.
 pub fn parse_rpm(text: &str) -> Vec<(String, String)> {
-    text.lines().filter_map(|line| line.split_once('|').map(|(n, v)| (n.to_string(), v.to_string()))).collect()
+    text.lines()
+        .filter_map(|line| line.split_once('|').and_then(|(n, v)| (!n.is_empty()).then(|| (n.to_string(), v.to_string()))))
+        .collect()
 }
 
 /// `pacman -Q`: `name version` per line.
@@ -60,7 +62,7 @@ pub fn parse_flatpak_list(text: &str) -> Vec<(String, String)> {
 
 /// The `Version:` line of `flatpak info <id>`.
 pub fn parse_flatpak_info(text: &str) -> Option<String> {
-    text.lines().find_map(|l| l.trim().strip_prefix("Version:").map(|v| v.trim().to_string())).filter(|v| !v.is_empty())
+    text.lines().find_map(|l| l.trim().strip_prefix("Version:").map(str::trim).filter(|v| !v.is_empty()).map(str::to_string))
 }
 
 /// The package names a Craft App may be installed under with `manager`. On Arch the AUR carries
@@ -157,5 +159,37 @@ mod tests {
         // 0.5.0-1 is the 0.5.0 release, not a pre-release of it.
         assert_eq!(version_of(hit).unwrap().to_string(), "0.5.0");
         assert_eq!(find(photo, &installed, &[InstallSource::Flatpak]).unwrap().version, "0.4.0");
+    }
+    #[test]
+    fn malformed_listing_lines_do_not_invent_packages() {
+        // A nameless row can never be an app's package, whichever tool printed it.
+        assert!(parse_dpkg("|installed|0.5.0-1\n:amd64|installed|0.5.0-1\n").is_empty());
+        assert!(parse_rpm("|0.5.0\nno-separator\n\n").is_empty());
+        assert!(parse_pacman("lonely\n\n").is_empty());
+        assert!(parse_flatpak_list("\t0.5.0\n   \n").is_empty());
+        // Extra columns/fields are not part of the name or version the caller matches on.
+        assert_eq!(parse_pacman("photocraft 0.5.0-1 extra\n"), [("photocraft".into(), "0.5.0-1".into())]);
+        assert_eq!(parse_flatpak_list("ai.storyteller.photocraft\t0.5.0\textra\n"), [("ai.storyteller.photocraft".into(), "0.5.0".into())]);
+        // An empty Version: line does not hide a later, real one.
+        assert_eq!(parse_flatpak_info("Version:\nVersion: 0.5.0\n").as_deref(), Some("0.5.0"));
+        assert_eq!(parse_flatpak_info("Version:0.5.0\n").as_deref(), Some("0.5.0"));
+    }
+
+    #[test]
+    fn candidate_order_and_manager_matching_are_exact() {
+        let pdf = CraftApp::by_id("pdfcraft").unwrap();
+        assert_eq!(candidate_names(pdf, InstallSource::Flatpak), ["ai.storyteller.pdfcraft"]);
+        assert_eq!(candidate_names(pdf, InstallSource::Binary), ["pdfcraft", "printcraft"]);
+        assert_eq!(
+            candidate_names(pdf, InstallSource::Pacman),
+            ["pdfcraft", "pdfcraft-bin", "pdfcraft-git", "printcraft", "printcraft-bin", "printcraft-git", "ai.storyteller.pdfcraft"]
+        );
+        // Within one manager the candidate order wins over the listing order, and a package
+        // from another manager never matches however it is named.
+        let installed = pkgs(InstallSource::Pacman, parse_pacman("pdfcraft-git 9.9.9-1\npdfcraft-bin 0.5.0-1\n"));
+        assert_eq!(find(pdf, &installed, &[InstallSource::Pacman]).unwrap().name, "pdfcraft-bin");
+        assert!(find(pdf, &installed, &[InstallSource::Deb]).is_none());
+        assert!(find(pdf, &installed, &[]).is_none());
+        assert!(version_of(&Package { manager: InstallSource::Deb, name: "pdfcraft".into(), version: String::new() }).is_none());
     }
 }
