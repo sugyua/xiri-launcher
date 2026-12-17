@@ -1228,10 +1228,7 @@ mod tests {
         let mut ui = launcher();
         ui.caps.manage_apps = false;
         let e = with_release(entry(), "v0.5.0", &["some-app-0.5.0-linux-x86_64.AppImage"]);
-        assert_eq!(
-            primary(&ui, &e, &AppStatus::Available),
-            ("download", "https://dl.example/some-app-0.5.0-linux-x86_64.AppImage".to_string())
-        );
+        assert_eq!(primary(&ui, &e, &AppStatus::Available), ("download", "https://dl.example/some-app-0.5.0-linux-x86_64.AppImage".to_string()));
         assert_eq!(primary(&ui, &e, &AppStatus::NoRelease).0, "unavailable", "no release outranks a download");
         assert_eq!(primary(&ui, &e, &AppStatus::Checking).0, "unavailable");
         let bare = with_release(entry(), "v0.5.0", &[]);
