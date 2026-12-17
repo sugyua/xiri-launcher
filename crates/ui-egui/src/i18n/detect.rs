@@ -68,3 +68,61 @@ fn detect_system_lang() -> Lang {
 fn detect_system_lang() -> Lang {
     Lang::EN
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_supported_takes_the_most_preferred_supported_language() {
+        // Preference order wins: an earlier supported language beats a later one, whichever
+        // way round the list puts them.
+        assert_eq!(first_supported(["de-DE", "ru-RU", "en-US"]), Some(Lang::DE));
+        assert_eq!(first_supported(["ru-RU", "de-DE", "en-US"]), Some(Lang::RU));
+        assert_eq!(first_supported(["en-US", "de-DE"]), Some(Lang::EN));
+        // Unsupported entries ahead of the winner are skipped, not fatal.
+        assert_eq!(first_supported(["xx-XX", "yy", "fr-FR", "de-DE"]), Some(Lang::FR));
+    }
+
+    #[test]
+    fn first_supported_is_none_when_nothing_is_supported() {
+        assert_eq!(first_supported([]), None);
+        assert_eq!(first_supported(["xx-XX", "yy-YY"]), None);
+        // Empty and separator-only tags (a stray `:` in `XIRI_LAUNCHER_LOCALE`, a blank
+        // browser entry) match nothing and do not stop the search.
+        assert_eq!(first_supported(["", "-", "_", ".UTF-8"]), None);
+        assert_eq!(first_supported(["", "ja-JP"]), Some(Lang::JA));
+    }
+
+    #[test]
+    fn c_and_posix_stop_the_search_at_english() {
+        // `C`/`POSIX` are supported (as English), so a later preference never overrides them.
+        assert_eq!(first_supported(["C", "ru-RU"]), Some(Lang::EN));
+        assert_eq!(first_supported(["POSIX", "de-DE"]), Some(Lang::EN));
+        assert_eq!(first_supported(["xx-XX", "C.UTF-8", "fr-FR"]), Some(Lang::EN));
+    }
+
+    #[test]
+    fn an_unsupported_script_is_skipped_not_approximated() {
+        // Traditional Chinese is not offered: the next preference wins instead of Simplified.
+        assert_eq!(first_supported(["zh-Hant-TW", "de-DE"]), Some(Lang::DE));
+        assert_eq!(first_supported(["zh-Hant", "zh-Hans"]), Some(Lang::ZH_CN));
+        // A bare Portuguese preference still lands on the one Portuguese catalog.
+        assert_eq!(first_supported(["pt-PT", "es-ES"]), Some(Lang::PT_BR));
+    }
+
+    #[test]
+    fn a_colon_separated_override_list_reads_in_order() {
+        // The shape `detect_system_lang` feeds it from `XIRI_LAUNCHER_LOCALE`.
+        assert_eq!(first_supported("xx_XX:cs_CZ.UTF-8:en_US".split(':')), Some(Lang::CS));
+        assert_eq!(first_supported(":pl_PL.UTF-8".split(':')), Some(Lang::PL));
+        assert_eq!(first_supported("".split(':')), None);
+    }
+
+    #[test]
+    fn unit_tests_always_see_english_as_the_system_language() {
+        // Whatever the developer's locale (or a `set_system_locales` call) says, `cfg(test)`
+        // pins the system language so UI tests can drive the English labels.
+        assert_eq!(system_lang(), Lang::EN);
+    }
+}
