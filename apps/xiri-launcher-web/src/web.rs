@@ -3,12 +3,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::visitor::{lang_tags_from_href, platform_from_user_agent};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
+use xiri_launcher_core::Platform;
 use xiri_launcher_core::protocol::{Backend, Capabilities, Command, Event, LatestRelease, Origin, Source};
 use xiri_launcher_core::release::{self, Release};
 use xiri_launcher_core::xiri::{AppInfo, Repository, catalog, parse_manifest};
-use xiri_launcher_core::{Arch, Os, Platform};
 use xiri_launcher_ui_egui::{Host, LauncherUi, Settings, i18n};
 
 const SETTINGS_KEY: &str = "settings";
@@ -28,17 +29,8 @@ fn detect_language() {
     let mut tags = Vec::new();
 
     // ?lang=xx in the URL takes priority.
-    if let Ok(href) = window.location().href()
-        && let Some(idx) = href.find('?')
-    {
-        for pair in href[idx + 1..].split('&') {
-            if let Some((k, v)) = pair.split_once('=')
-                && k == "lang"
-                && !v.is_empty()
-            {
-                tags.push(v.to_string());
-            }
-        }
+    if let Ok(href) = window.location().href() {
+        tags.extend(lang_tags_from_href(&href));
     }
 
     // Then the browser's preferred languages.
@@ -135,7 +127,12 @@ struct WebBackend {
 }
 impl WebBackend {
     fn new(ctx: egui::Context) -> Self {
-        Self { events: Rc::default(), ctx, platform: visitor_platform(), checking: Rc::default() }
+        Self {
+            events: Rc::default(),
+            ctx,
+            platform: web_sys::window().and_then(|w| w.navigator().user_agent().ok()).and_then(|ua| platform_from_user_agent(&ua)),
+            checking: Rc::default(),
+        }
     }
     fn check(&self) {
         if self.checking.replace(true) {
@@ -267,31 +264,6 @@ async fn latest(repo: &str, prereleases: bool) -> Result<LatestRelease, Option<i
         Some(release::parse_github_release(&text, repo).map_err(|_| None)?)
     };
     Ok(found.map_or(LatestRelease::None, LatestRelease::Found))
-}
-
-/// The visitor's OS and CPU, as far as the browser says.
-fn visitor_platform() -> Option<Platform> {
-    let nav = web_sys::window()?.navigator();
-    let ua = nav.user_agent().ok()?.to_lowercase();
-    let os = if ua.contains("windows") {
-        Os::Windows
-    } else if ua.contains("mac os") || ua.contains("macintosh") {
-        Os::MacOs
-    } else if ua.contains("freebsd") {
-        Os::FreeBsd
-    } else if ua.contains("linux") && !ua.contains("android") {
-        Os::Linux
-    } else {
-        return None;
-    };
-    let arch = if ua.contains("aarch64") || ua.contains("arm64") || ua.contains("armv8") {
-        Arch::Arm64
-    } else if ua.contains("riscv") {
-        Arch::Riscv64
-    } else {
-        Arch::X64
-    };
-    Some(Platform { os, arch })
 }
 
 impl Backend for WebBackend {
