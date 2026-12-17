@@ -325,11 +325,8 @@ impl LauncherUi {
     }
 
     pub(crate) fn install_app(&mut self, id: &str) {
-        if self.entry(id).is_some_and(|e| e.app.repo.starts_with("sugyua/")) {
-            self.send(Command::Install { app: id.into() });
-            return;
-        }
-        if !self.custom_install_folders() || self.entry(id).is_some_and(|e| e.installed.is_some()) {
+        let Some(entry) = self.entry(id) else { return };
+        if entry.app.repo.starts_with("sugyua/") || !self.custom_install_folders() || entry.installed.is_some() {
             self.send(Command::Install { app: id.to_string() });
             return;
         }
@@ -906,7 +903,7 @@ impl LauncherUi {
 }
 
 #[cfg(test)]
-mod xiri_catalog_tests {
+mod tests {
     use super::*;
     use xiri_launcher_core::xiri::AppInfo;
     struct Empty;
@@ -953,4 +950,598 @@ mod xiri_catalog_tests {
         assert_eq!(ui.catalog_warning.as_deref(), Some("offline"));
         assert_eq!(ui.entries.len(), 200);
     }
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    use xiri_launcher_core::platform::{Arch, Os};
+    use xiri_launcher_core::protocol::{DestiniaReleaseInfo, Origin, PausedDownload};
+    use xiri_launcher_core::status::InstallSource;
+    use xiri_launcher_core::{Asset, Installed};
+
+    use crate::settings::CheckEvery;
+
+    type Sent = Rc<RefCell<Vec<Command>>>;
+    type Events = Rc<RefCell<Vec<Event>>>;
+    type Fixture = (egui::Context, LauncherUi, Sent, Events, Rc<Cell<i64>>);
+
+    const WIN: Option<Platform> = Some(Platform { os: Os::Windows, arch: Arch::X64 });
+
+    struct FakeBackend {
+        catalog: Vec<AppInfo>,
+        sent: Sent,
+        events: Events,
+        caps: Capabilities,
+        platform: Option<Platform>,
+        now: Rc<Cell<i64>>,
+        dynamic: bool,
+    }
+
+    impl Backend for FakeBackend {
+        fn dynamic_catalog(&self) -> bool {
+            self.dynamic
+        }
+        fn catalog(&self) -> Vec<AppInfo> {
+            self.catalog.clone()
+        }
+        fn send(&mut self, command: Command) {
+            self.sent.borrow_mut().push(command);
+        }
+        fn poll(&mut self) -> Vec<Event> {
+            std::mem::take(&mut self.events.borrow_mut())
+        }
+        fn capabilities(&self) -> Capabilities {
+            self.caps
+        }
+        fn platform(&self) -> Option<Platform> {
+            self.platform
+        }
+        fn now(&self) -> i64 {
+            self.now.get()
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeHost {
+        notes: Vec<(String, String)>,
+        quits: usize,
+    }
+
+    impl Host for FakeHost {
+        fn notify(&mut self, title: &str, body: &str) {
+            self.notes.push((title.into(), body.into()));
+        }
+        fn quit(&mut self) {
+            self.quits += 1;
+        }
+    }
+
+    fn caps(manage_apps: bool, self_update: bool) -> Capabilities {
+        Capabilities { manage_apps, reveal_label: "Show", self_update }
+    }
+
+    fn app(id: &str, repo: &str) -> AppInfo {
+        AppInfo {
+            id: id.into(),
+            name: id.into(),
+            tagline: String::new(),
+            repo: repo.into(),
+            color: [0; 3],
+            ink_light: [0; 3],
+            ink_dark: [0; 3],
+            default_branch: "main".into(),
+            manifest: None,
+            manifest_error: None,
+        }
+    }
+
+    fn named(id: &str, name: &str, tagline: &str) -> AppInfo {
+        AppInfo { name: name.into(), tagline: tagline.into(), ..app(id, &format!("other/{id}")) }
+    }
+
+    fn release(tag: &str, assets: &[&str]) -> Release {
+        Release {
+            tag: tag.into(),
+            version: xiri_launcher_core::version::parse(tag),
+            assets: assets.iter().map(|n| Asset { name: (*n).into(), size: 1, url: String::new(), sha256: None }).collect(),
+            ..Release::default()
+        }
+    }
+
+    fn installed(version: Option<&str>) -> Installed {
+        Installed {
+            version: version.and_then(xiri_launcher_core::version::parse),
+            source: InstallSource::Launcher,
+            location: String::new(),
+            package: None,
+        }
+    }
+
+    fn make_ui(apps: Vec<AppInfo>, caps: Capabilities, platform: Option<Platform>, settings: Settings) -> Fixture {
+        let sent: Sent = Rc::default();
+        let events: Events = Rc::default();
+        let now = Rc::new(Cell::new(1_000));
+        let backend = FakeBackend { catalog: apps, sent: sent.clone(), events: events.clone(), caps, platform, now: now.clone(), dynamic: false };
+        let ctx = egui::Context::default();
+        let ui = LauncherUi::new(&ctx, Box::new(backend), settings);
+        (ctx, ui, sent, events, now)
+    }
+
+    fn plain_ui(apps: Vec<AppInfo>) -> Fixture {
+        make_ui(apps, caps(true, false), WIN, Settings { language: "en".into(), ..Settings::default() })
+    }
+
+    /// Marks `id` detected and installed at `from`, with `to` published for Windows.
+    fn set_versions(ui: &mut LauncherUi, id: &str, from: Option<&str>, to: &str) {
+        let asset = format!("{id}-{}-windows-x64.msi", to.trim_start_matches('v'));
+        let entry = ui.entry_mut(id).unwrap();
+        entry.detected = true;
+        entry.installed = from.map(|v| installed(Some(v)));
+        entry.latest = Some(LatestRelease::Found(release(to, &[&asset])));
+    }
+
+    #[test]
+    fn host_defaults_do_nothing_and_title_bar_defaults_to_native() {
+        struct WebHost;
+        impl Host for WebHost {}
+        let mut host = WebHost;
+        assert_eq!(TitleBar::default(), TitleBar::Native);
+        assert_eq!(host.title_bar(), TitleBar::Native);
+        assert!(!host.has_tray() && !host.has_desktops() && !host.reduce_motion());
+        assert_eq!(host.login_item(), None);
+        assert_eq!(host.set_login_item(true), Err("not supported here".to_string()));
+        assert_eq!(host.pick_program(), None);
+        assert_eq!(host.pick_folder(Some("/tmp")), None);
+        assert_eq!(host.discord_url(), xiri_launcher_core::catalog::DISCORD_URL);
+        host.notify("t", "b");
+        host.quit();
+    }
+
+    #[test]
+    fn dialog_keys_distinguish_kind_and_app() {
+        assert_eq!(Dialog::Notes("a".into()).key(), ("notes", "a"));
+        assert_eq!(Dialog::ConfirmUninstall("a".into()).key(), ("uninstall", "a"));
+        assert_eq!(Dialog::Install { app: "a".into(), folder: "/x".into() }.key(), ("install", "a"));
+        assert_eq!(Dialog::Replace { app: "a".into(), path: "/x".into() }.key(), ("replace", "a"));
+        assert_eq!(Dialog::Associate("a".into()).key(), ("associate", "a"));
+        assert_eq!(Dialog::Settings.key(), ("settings", ""));
+        assert_eq!(Dialog::LauncherUpdate(release("v9.0.0", &[])).key(), ("launcher-update", "v9.0.0"));
+        assert_ne!(Dialog::Notes("a".into()), Dialog::Associate("a".into()));
+    }
+
+    #[test]
+    fn effective_lang_keeps_known_languages_and_falls_back_for_cjk_without_a_font() {
+        assert_eq!(effective_lang("en"), crate::i18n::Lang::EN);
+        assert_eq!(effective_lang("pt-BR"), crate::i18n::Lang::PT_BR);
+        assert_eq!(effective_lang("de"), crate::i18n::Lang::DE);
+        let zh = effective_lang("zh-CN");
+        assert!(zh == crate::i18n::Lang::ZH_CN || zh == crate::i18n::Lang::EN, "CJK only with its font, else English: {zh:?}");
+    }
+
+    #[test]
+    fn new_ui_starts_clean_and_migrates_the_removed_filter() {
+        let settings = Settings { filter: Filter::Updates, language: "en".into(), ..Settings::default() };
+        let apps = vec![app("alpha", "other/alpha"), app("beta", "other/beta")];
+        let (_ctx, mut ui, _sent, _events, _now) = make_ui(apps, caps(true, false), WIN, settings);
+        assert_eq!(ui.settings.filter, Filter::All, "the removed toolbar filter loads as All");
+        assert_eq!(ui.entries.len(), 2);
+        assert!(!ui.checking && !ui.destinia_busy && !ui.updates_panel_open && !ui.detail_zoom);
+        assert!(ui.search.is_empty() && ui.toasts.is_empty() && ui.dialog.is_none() && ui.detail.is_none());
+        assert_eq!(ui.notes_zoom, 1.0);
+        assert_eq!(ui.update_count(), 0);
+        assert!(!ui.busy());
+        assert_eq!(ui.sources_label(), None);
+        assert_eq!(ui.count(Filter::All), 2);
+        assert_eq!(ui.entry("alpha").map(|e| e.app.id.as_str()), Some("alpha"));
+        assert!(ui.entry("nope").is_none() && ui.entry_mut("nope").is_none());
+        assert!(!ui.is_installed("alpha") && !ui.is_installed("nope"));
+        ui.launcher_job = Some(JobPhase::Verifying);
+        assert!(ui.busy(), "the launcher's own job counts as busy");
+        ui.launcher_job = None;
+        ui.entry_mut("beta").unwrap().job = Some(JobPhase::Waiting);
+        assert!(ui.busy());
+    }
+
+    #[test]
+    fn configure_sends_once_until_options_change_and_check_now_forces() {
+        let (_ctx, mut ui, sent, _events, now) = plain_ui(vec![app("alpha", "other/alpha")]);
+        ui.configure();
+        ui.configure();
+        assert_eq!(sent.borrow().len(), 1, "unchanged options are not resent");
+        assert!(matches!(sent.borrow()[0], Command::Configure(_)));
+        ui.settings.prereleases = true;
+        ui.configure();
+        assert_eq!(sent.borrow().len(), 2);
+        ui.auto_update_attempted.insert(("alpha".into(), "2.0.0".into()));
+        now.set(5_000);
+        ui.check_now();
+        assert!(ui.auto_update_attempted.is_empty(), "a manual check may retry auto-updates");
+        assert_eq!(ui.last_detect, 5_000);
+        assert_eq!(sent.borrow()[2..], [Command::CheckForUpdates { force: true }, Command::Detect]);
+    }
+
+    #[test]
+    fn toasts_are_capped_at_four_and_errors_stay_longer() {
+        let (ctx, mut ui, _sent, _events, _now) = plain_ui(vec![]);
+        ui.toast(&ctx, "ok", false);
+        ui.toast(&ctx, "bad", true);
+        assert_eq!(ui.toasts[0].until, 4.5);
+        assert_eq!(ui.toasts[1].until, 8.0);
+        assert!(!ui.toasts[0].error && ui.toasts[1].error);
+        for i in 0..4 {
+            ui.toast(&ctx, format!("t{i}"), false);
+        }
+        assert_eq!(ui.toasts.len(), 4);
+        assert_eq!(ui.toasts[0].text, "t0", "the oldest toasts fall off");
+        ui.attach(&ctx);
+        assert!(ui.toasts.is_empty(), "moving windows drops toasts timed on the old clock");
+    }
+
+    #[test]
+    fn a_failed_latest_check_keeps_the_release_already_known() {
+        let (ctx, mut ui, _sent, _events, _now) = plain_ui(vec![app("alpha", "other/alpha")]);
+        let latest = |latest, from| Event::Latest { app: "alpha".into(), latest, from };
+        assert!(ui.handle(&ctx, latest(LatestRelease::Found(release("v1.0.0", &[])), Origin::GitHub)));
+        assert!(ui.handle(&ctx, latest(LatestRelease::Failed("offline".into()), Origin::ArtCraftApi)));
+        let entry = ui.entry("alpha").unwrap();
+        assert_eq!(entry.latest_label().as_deref(), Some("1.0.0"), "a failed check keeps the known release");
+        assert_eq!(entry.origin, Some(Origin::GitHub), "and where it came from");
+        assert!(ui.handle(&ctx, latest(LatestRelease::Found(release("v2.0.0", &[])), Origin::ArtCraftApi)));
+        assert_eq!(ui.entry("alpha").unwrap().origin, Some(Origin::ArtCraftApi));
+        assert!(ui.handle(&ctx, latest(LatestRelease::None, Origin::GitHub)));
+        assert!(ui.entry("alpha").unwrap().release().is_none(), "no release at all does replace the known one");
+        assert!(ui.handle(&ctx, Event::Latest { app: "ghost".into(), latest: LatestRelease::None, from: Origin::GitHub }));
+        assert_eq!(ui.entries.len(), 1);
+    }
+
+    #[test]
+    fn handle_applies_detection_progress_and_check_events() {
+        let (ctx, mut ui, _sent, _events, _now) = plain_ui(vec![app("alpha", "other/alpha")]);
+        assert!(ui.handle(&ctx, Event::Detected { app: "alpha".into(), installed: Some(installed(Some("1.0.0"))) }));
+        assert!(ui.entry("alpha").unwrap().detected && ui.is_installed("alpha"));
+        assert!(!ui.handle(&ctx, Event::Progress { app: "alpha".into(), phase: JobPhase::Verifying }));
+        assert_eq!(ui.entry("alpha").unwrap().job, Some(JobPhase::Verifying));
+        ui.dialog = Some(Dialog::Settings);
+        assert!(!ui.handle(&ctx, Event::Progress { app: xiri_launcher_core::catalog::LAUNCHER_ID.into(), phase: JobPhase::Installing }));
+        assert_eq!(ui.launcher_job, Some(JobPhase::Installing));
+        assert_eq!(ui.dialog, Some(Dialog::Settings), "only the launcher-update dialog closes on progress");
+        ui.dialog = Some(Dialog::LauncherUpdate(release("v9.0.0", &[])));
+        ui.handle(&ctx, Event::Progress { app: xiri_launcher_core::catalog::LAUNCHER_ID.into(), phase: JobPhase::Verifying });
+        assert!(ui.dialog.is_none());
+        assert!(!ui.handle(&ctx, Event::Paused { app: "alpha".into(), download: Some(PausedDownload { done: 3, total: 9 }) }));
+        assert_eq!(ui.entry("alpha").unwrap().paused, Some(PausedDownload { done: 3, total: 9 }));
+        assert!(!ui.handle(&ctx, Event::ReadyToInstall { app: "alpha".into(), ready: true }));
+        assert!(ui.entry("alpha").unwrap().ready);
+        assert!(!ui.handle(&ctx, Event::Occupied { app: "alpha".into(), path: "/games/alpha".into() }));
+        assert_eq!(ui.dialog, Some(Dialog::Replace { app: "alpha".into(), path: "/games/alpha".into() }));
+        let notice = xiri_launcher_core::feed::Notice { id: "n1".into(), title: "Hi".into(), body: "Body".into(), link: None, created_at: None };
+        assert!(!ui.handle(&ctx, Event::Notices { announcements: vec![notice.clone()], alerts: vec![] }));
+        assert_eq!(ui.announcements, vec![notice]);
+        assert!(ui.alerts.is_empty());
+        assert!(ui.handle(&ctx, Event::Screenshot { app: "alpha".into(), key: "lead".into(), result: Ok(vec![1, 2]) }));
+        assert!(matches!(ui.pictures.get(&("alpha".into(), "lead".into())), Some(crate::details::Picture::Ready(_))));
+        assert!(ui.handle(&ctx, Event::Screenshot { app: "alpha".into(), key: "lead".into(), result: Err("nope".into()) }));
+        assert!(matches!(ui.pictures.get(&("alpha".into(), "lead".into())), Some(crate::details::Picture::Failed(_))));
+        assert!(!ui.handle(&ctx, Event::CheckStarted));
+        assert!(ui.checking);
+        assert!(ui.handle(&ctx, Event::CheckFinished { at: 42, source: Source::Cache, rate_limited_until: Some(99) }));
+        assert!(!ui.checking);
+        assert_eq!(ui.settings.last_check, Some(42));
+        assert_eq!(ui.last_source, Some(Source::Cache));
+        assert_eq!(ui.rate_limited_until, Some(99));
+    }
+
+    #[test]
+    fn catalog_reload_keeps_entry_state_and_warns() {
+        let (ctx, mut ui, _sent, _events, _now) = plain_ui(vec![named("alpha", "Alpha", ""), named("beta", "Beta", "")]);
+        set_versions(&mut ui, "alpha", Some("1.0.0"), "v2.0.0");
+        ui.entry_mut("alpha").unwrap().job = Some(JobPhase::Waiting);
+        let apps = vec![named("alpha", "Alpha Renamed", ""), named("gamma", "Gamma", "")];
+        assert!(ui.handle(&ctx, Event::CatalogLoaded { apps, warning: Some("offline catalog".into()) }));
+        assert_eq!(ui.entries.len(), 2);
+        assert!(ui.entry("beta").is_none(), "apps gone from the catalog leave the list");
+        let alpha = ui.entry("alpha").unwrap();
+        assert_eq!(alpha.app.name, "Alpha Renamed");
+        assert!(alpha.detected && alpha.installed.is_some() && alpha.job.is_some(), "known state survives a reload");
+        assert_eq!(alpha.latest_label().as_deref(), Some("2.0.0"));
+        assert!(!ui.entry("gamma").unwrap().detected);
+        assert_eq!(ui.catalog_warning.as_deref(), Some("offline catalog"));
+        assert_eq!(ui.toasts.len(), 1);
+        assert!(ui.toasts[0].error && ui.toasts[0].text == "offline catalog");
+    }
+
+    #[test]
+    fn job_finished_toasts_say_what_was_called_off() {
+        let (ctx, mut ui, _sent, _events, _now) = plain_ui(vec![app("alpha", "other/alpha")]);
+        let finish = |ui: &mut LauncherUi, app: &str, result: Result<String, String>| {
+            ui.toasts.clear();
+            assert!(ui.handle(&ctx, Event::JobFinished { app: app.into(), result }));
+        };
+        ui.entry_mut("alpha").unwrap().job = Some(JobPhase::Downloading { done: 1, total: 2 });
+        finish(&mut ui, "alpha", Ok("Installed".into()));
+        assert_eq!(ui.toasts.len(), 1);
+        assert_eq!(ui.toasts[0].text, "Installed");
+        assert!(!ui.toasts[0].error && ui.entry("alpha").unwrap().job.is_none());
+        finish(&mut ui, "alpha", Err(PAUSED.into()));
+        assert!(ui.toasts.is_empty(), "the paused card says it all");
+        ui.entry_mut("alpha").unwrap().job = Some(JobPhase::Downloading { done: 1, total: 2 });
+        finish(&mut ui, "alpha", Err(CANCELLED.into()));
+        let download = ui.toasts[0].text.clone();
+        assert!(!ui.toasts[0].error && !download.is_empty());
+        for phase in [JobPhase::Waiting, JobPhase::Removing] {
+            ui.entry_mut("alpha").unwrap().job = Some(phase);
+            finish(&mut ui, "alpha", Err(CANCELLED.into()));
+            assert_ne!(ui.toasts[0].text, download, "a removal called off is not a download called off");
+        }
+        ui.launcher_job = Some(JobPhase::Downloading { done: 1, total: 2 });
+        finish(&mut ui, xiri_launcher_core::catalog::LAUNCHER_ID, Err(CANCELLED.into()));
+        assert_ne!(ui.toasts[0].text, download);
+        assert!(ui.launcher_job.is_none());
+        finish(&mut ui, "alpha", Err(INSTALL_CANCELLED.into()));
+        let dropped = ui.toasts[0].text.clone();
+        ui.entry_mut("alpha").unwrap().ready = true;
+        finish(&mut ui, "alpha", Err(INSTALL_CANCELLED.into()));
+        assert_ne!(ui.toasts[0].text, dropped, "a kept download is mentioned");
+        finish(&mut ui, "alpha", Err("boom".into()));
+        assert!(ui.toasts[0].error && ui.toasts[0].text == "boom");
+        ui.dialog = Some(Dialog::Replace { app: "alpha".into(), path: "/x".into() });
+        finish(&mut ui, "alpha", Err("occupied".into()));
+        assert!(ui.toasts.is_empty(), "the Replace dialog says it all");
+        finish(&mut ui, "beta", Err("occupied".into()));
+        assert_eq!(ui.toasts.len(), 1, "another app's failure still toasts");
+    }
+
+    #[test]
+    fn launcher_update_asks_once_per_version_unless_automatic() {
+        let (ctx, mut ui, _sent, _events, _now) = make_ui(vec![], caps(true, true), WIN, Settings { language: "en".into(), ..Settings::default() });
+        assert!(ui.handle(&ctx, Event::LauncherUpdate(release("v9.0.0", &[]))));
+        assert!(matches!(ui.dialog, Some(Dialog::LauncherUpdate(_))));
+        ui.dialog = None;
+        assert!(!ui.handle(&ctx, Event::LauncherUpdate(release("v9.0.0", &[]))), "the same version is not fresh again");
+        assert!(ui.dialog.is_none(), "and does not ask again");
+        ui.dialog = Some(Dialog::Settings);
+        assert!(ui.handle(&ctx, Event::LauncherUpdate(release("v9.1.0", &[]))));
+        assert_eq!(ui.dialog, Some(Dialog::Settings), "an open dialog is not replaced");
+        ui.dialog = None;
+        ui.launcher_job = Some(JobPhase::Verifying);
+        assert!(ui.handle(&ctx, Event::LauncherUpdate(release("v9.2.0", &[]))));
+        assert!(ui.dialog.is_none(), "no asking while the update is already running");
+        ui.launcher_job = None;
+        ui.settings.auto_update = true;
+        assert!(ui.handle(&ctx, Event::LauncherUpdate(release("v9.3.0", &[]))));
+        assert!(ui.dialog.is_none(), "automatic updates install without asking");
+        assert_eq!(ui.launcher_update.map(|r| r.tag), Some("v9.3.0".to_string()));
+    }
+
+    #[test]
+    fn destinia_events_clear_busy_and_toast() {
+        let (ctx, mut ui, _sent, _events, _now) = plain_ui(vec![]);
+        ui.destinia_busy = true;
+        assert!(ui.handle(&ctx, Event::DestiniaInstalled(Ok("done".into()))));
+        assert!(!ui.destinia_busy && ui.toasts[0].text == "done" && !ui.toasts[0].error);
+        ui.destinia_busy = true;
+        assert!(ui.handle(&ctx, Event::DestiniaDownloaded(Ok("/dl/destinia.zip".into()))));
+        assert!(!ui.destinia_busy);
+        assert_eq!(ui.destinia_zip.as_deref(), Some("/dl/destinia.zip"));
+        assert!(!ui.toasts.last().unwrap().error);
+        ui.destinia_busy = true;
+        assert!(ui.handle(&ctx, Event::DestiniaDownloaded(Err("bad hash".into()))));
+        assert!(!ui.destinia_busy && ui.toasts.last().unwrap().error);
+        assert_eq!(ui.destinia_zip.as_deref(), Some("/dl/destinia.zip"), "a failed download keeps the earlier zip");
+        assert!(ui.handle(&ctx, Event::DestiniaInstalled(Err("no".into()))));
+        assert!(ui.toasts.last().unwrap().error);
+    }
+
+    #[test]
+    fn filters_counts_and_sources_skip_hidden_apps() {
+        let apps = vec![app("alpha", "other/alpha"), app("beta", "other/beta"), app("gamma", "other/gamma"), app("delta", "other/delta")];
+        let (_ctx, mut ui, _sent, _events, _now) = plain_ui(apps);
+        set_versions(&mut ui, "alpha", Some("1.0.0"), "v2.0.0");
+        set_versions(&mut ui, "beta", Some("1.0.0"), "v1.0.0");
+        set_versions(&mut ui, "gamma", None, "v1.0.0");
+        set_versions(&mut ui, "delta", Some("1.0.0"), "v2.0.0");
+        ui.entry_mut("alpha").unwrap().origin = Some(Origin::ArtCraftApi);
+        ui.entry_mut("gamma").unwrap().origin = Some(Origin::GitHub);
+        ui.settings.hidden.insert("delta".into());
+        assert_eq!(ui.count(Filter::All), 3);
+        assert_eq!(ui.count(Filter::Installed), 2);
+        assert_eq!(ui.count(Filter::Updates), 1);
+        assert_eq!(ui.count(Filter::NotInstalled), 1);
+        assert_eq!(ui.count(Filter::Hidden), 1);
+        assert_eq!(ui.update_count(), 1, "the badge matches the Updates list, hidden apps out");
+        assert!(ui.is_installed("alpha") && !ui.is_installed("gamma"));
+        let label = ui.sources_label().unwrap();
+        assert!(label.contains("ArtCraft API") && label.contains("GitHub"), "{label}");
+        ui.entry_mut("gamma").unwrap().latest = Some(LatestRelease::Failed("offline".into()));
+        assert_eq!(ui.sources_label().as_deref(), Some("ArtCraft API"));
+        ui.entry_mut("alpha").unwrap().latest = Some(LatestRelease::Failed("offline".into()));
+        assert_eq!(ui.sources_label(), None, "failed answers name no source");
+    }
+
+    #[test]
+    fn visible_ids_searches_and_sorts_every_column() {
+        let apps = vec![
+            named("beta", "Beta", "photo editor"),
+            named("alpha", "Alpha", "music"),
+            named("gamma", "Gamma", "photo viewer"),
+            named("delta", "Delta", ""),
+        ];
+        let (_ctx, mut ui, _sent, _events, _now) = plain_ui(apps);
+        set_versions(&mut ui, "beta", Some("1.0.0"), "v1.0.0");
+        set_versions(&mut ui, "alpha", Some("2.0.0"), "v3.0.0");
+        set_versions(&mut ui, "gamma", None, "v1.5.0");
+        let delta = ui.entry_mut("delta").unwrap();
+        delta.detected = true;
+        delta.installed = Some(installed(None));
+        for (id, at) in [("beta", 100), ("alpha", 300), ("gamma", 200)] {
+            if let Some(LatestRelease::Found(r)) = &mut ui.entry_mut(id).unwrap().latest {
+                r.published_at = Some(at);
+            }
+        }
+        ui.search = " PHOTO ".into();
+        assert_eq!(ui.visible_ids(), vec!["beta", "gamma"], "search trims, ignores case and reads taglines");
+        ui.search.clear();
+        assert_eq!(ui.visible_ids(), vec!["alpha", "beta", "delta", "gamma"], "the grid puts installed apps first, by name");
+        ui.settings.view = ViewMode::Table;
+        let sorted = |ui: &mut LauncherUi, sort: SortKey, desc: bool| {
+            ui.settings.sort = sort;
+            ui.settings.sort_descending = desc;
+            ui.visible_ids()
+        };
+        assert_eq!(sorted(&mut ui, SortKey::Name, false), vec!["alpha", "beta", "delta", "gamma"]);
+        assert_eq!(sorted(&mut ui, SortKey::Name, true), vec!["gamma", "delta", "beta", "alpha"]);
+        assert_eq!(sorted(&mut ui, SortKey::Suite, false), vec!["beta", "alpha", "gamma", "delta"]);
+        assert_eq!(sorted(&mut ui, SortKey::Suite, true), vec!["delta", "gamma", "alpha", "beta"]);
+        assert_eq!(sorted(&mut ui, SortKey::Installed, false), vec!["beta", "alpha", "gamma", "delta"], "empty cells last");
+        assert_eq!(sorted(&mut ui, SortKey::Installed, true), vec!["alpha", "beta", "gamma", "delta"], "empty cells last either way");
+        assert_eq!(sorted(&mut ui, SortKey::Latest, false), vec!["beta", "gamma", "alpha", "delta"]);
+        assert_eq!(sorted(&mut ui, SortKey::Latest, true), vec!["alpha", "gamma", "beta", "delta"]);
+        assert_eq!(sorted(&mut ui, SortKey::Released, false), vec!["beta", "gamma", "alpha", "delta"]);
+        assert_eq!(sorted(&mut ui, SortKey::Released, true), vec!["alpha", "gamma", "beta", "delta"]);
+        assert_eq!(sorted(&mut ui, SortKey::Status, false), vec!["alpha", "delta", "beta", "gamma"], "updates first");
+        ui.settings.launches.insert("alpha".into(), 5);
+        ui.settings.launches.insert("beta".into(), 5);
+        ui.settings.launches.insert("gamma".into(), 9);
+        assert_eq!(sorted(&mut ui, SortKey::Frequent, true), vec!["gamma", "beta", "alpha", "delta"], "ties keep suite order");
+        assert_eq!(sorted(&mut ui, SortKey::Frequent, false), vec!["delta", "beta", "alpha", "gamma"]);
+        ui.settings.filter = Filter::Hidden;
+        ui.settings.hidden.insert("beta".into());
+        assert_eq!(ui.visible_ids(), vec!["beta"]);
+    }
+
+    #[test]
+    fn install_app_asks_for_a_folder_only_where_it_can() {
+        let apps = vec![app("destinia", "sugyua/destinia"), app("alpha", "other/alpha"), app("beta", "other/beta")];
+        let (_ctx, mut ui, sent, _events, _now) = plain_ui(apps);
+        assert!(ui.custom_install_folders());
+        ui.settings.install_locations.per_app.insert("alpha".into(), "/games/alpha".into());
+        ui.install_app("alpha");
+        assert_eq!(ui.dialog, Some(Dialog::Install { app: "alpha".into(), folder: "/games/alpha".into() }), "the saved folder is offered");
+        assert!(sent.borrow().is_empty());
+        ui.dialog = None;
+        ui.install_app("destinia");
+        assert!(ui.dialog.is_none(), "sugyua apps install straight away");
+        ui.entry_mut("beta").unwrap().installed = Some(installed(Some("1.0.0")));
+        ui.install_app("beta");
+        assert!(ui.dialog.is_none(), "updates keep their folder");
+        ui.install_app("ghost");
+        assert!(ui.dialog.is_none(), "an unknown app does nothing");
+        assert_eq!(sent.borrow().as_slice(), [Command::Install { app: "destinia".into() }, Command::Install { app: "beta".into() }]);
+        ui.dynamic_catalog = true;
+        assert!(!ui.custom_install_folders());
+        ui.dynamic_catalog = false;
+        ui.caps.manage_apps = false;
+        assert!(!ui.custom_install_folders());
+        ui.caps.manage_apps = true;
+        ui.platform = None;
+        assert!(!ui.custom_install_folders());
+        ui.platform = Some(Platform { os: Os::FreeBsd, arch: Arch::X64 });
+        assert!(!ui.custom_install_folders());
+        for os in [Os::Windows, Os::MacOs, Os::Linux] {
+            ui.platform = Some(Platform { os, arch: Arch::Arm64 });
+            assert!(ui.custom_install_folders(), "{os:?}");
+        }
+    }
+
+    #[test]
+    fn launch_app_counts_openings_without_overflowing() {
+        let (_ctx, mut ui, sent, _events, _now) = plain_ui(vec![app("alpha", "other/alpha")]);
+        ui.launch_app("alpha");
+        ui.launch_app("alpha");
+        assert_eq!(ui.settings.launches.get("alpha"), Some(&2));
+        ui.settings.launches.insert("alpha".into(), u32::MAX);
+        ui.launch_app("alpha");
+        assert_eq!(ui.settings.launches.get("alpha"), Some(&u32::MAX));
+        assert_eq!(sent.borrow().len(), 3);
+        assert!(sent.borrow().iter().all(|c| *c == Command::Launch { app: "alpha".into() }));
+    }
+
+    #[test]
+    fn auto_updates_queue_each_version_once() {
+        let apps = vec![app("alpha", "other/alpha"), app("beta", "other/beta"), app("gamma", "other/gamma"), app("delta", "other/delta")];
+        let settings = Settings { language: "en".into(), auto_update: true, ..Settings::default() };
+        let (_ctx, mut ui, sent, _events, _now) = make_ui(apps, caps(true, true), WIN, settings);
+        for id in ["alpha", "beta", "gamma", "delta"] {
+            set_versions(&mut ui, id, Some("1.0.0"), "v2.0.0");
+        }
+        ui.entry_mut("beta").unwrap().ready = true;
+        ui.entry_mut("gamma").unwrap().job = Some(JobPhase::Waiting);
+        ui.settings.hidden.insert("delta".into());
+        ui.launcher_update = Some(release("v9.0.0", &[]));
+        ui.trigger_auto_updates();
+        assert_eq!(sent.borrow().as_slice(), [Command::Install { app: "alpha".into() }, Command::UpdateLauncher], "ready, busy and hidden apps wait");
+        ui.trigger_auto_updates();
+        assert_eq!(sent.borrow().len(), 2, "each version is queued once per session");
+        ui.auto_update_attempted.clear();
+        ui.launcher_job = Some(JobPhase::Verifying);
+        ui.trigger_auto_updates();
+        assert_eq!(sent.borrow().len(), 3, "the app retries, the running launcher update does not queue again");
+        ui.settings.auto_update = false;
+        ui.auto_update_attempted.clear();
+        ui.trigger_auto_updates();
+        assert_eq!(sent.borrow().len(), 3);
+        ui.settings.auto_update = true;
+        ui.caps.manage_apps = false;
+        ui.trigger_auto_updates();
+        assert_eq!(sent.borrow().len(), 3, "a backend that cannot manage apps queues nothing");
+    }
+
+    #[test]
+    fn update_notifications_fire_once_per_version() {
+        let (_ctx, mut ui, _sent, _events, _now) = plain_ui(vec![named("alpha", "Alpha", ""), named("beta", "Beta", "")]);
+        set_versions(&mut ui, "alpha", Some("1.0.0"), "v2.0.0");
+        let mut host = FakeHost::default();
+        ui.announce_updates(&mut host);
+        assert_eq!(host.notes.len(), 1);
+        assert!(host.notes[0].0.contains("Alpha") && host.notes[0].0.contains("2.0.0"), "{}", host.notes[0].0);
+        ui.announce_updates(&mut host);
+        assert_eq!(host.notes.len(), 1, "the same version is announced once");
+        set_versions(&mut ui, "beta", Some("1.0.0"), "v3.0.0");
+        set_versions(&mut ui, "alpha", Some("1.0.0"), "v2.1.0");
+        ui.announce_updates(&mut host);
+        assert_eq!(host.notes.len(), 2, "several fresh updates share one notification");
+        assert!(host.notes[1].1.contains("Alpha 2.1.0") && host.notes[1].1.contains("Beta 3.0.0"), "{}", host.notes[1].1);
+        ui.settings.notify = false;
+        set_versions(&mut ui, "alpha", Some("1.0.0"), "v2.2.0");
+        ui.announce_updates(&mut host);
+        assert_eq!(host.notes.len(), 2);
+        assert_eq!(ui.settings.notified.get("alpha").map(String::as_str), Some("2.2.0"), "still recorded, so turning notify on does not replay it");
+    }
+
+    #[test]
+    fn logic_starts_once_rescans_and_announces_destinia() {
+        let settings = Settings { language: "en".into(), check_every: CheckEvery::Never, last_check: Some(1_000), ..Settings::default() };
+        let (ctx, mut ui, sent, events, now) = make_ui(vec![app("alpha", "other/alpha")], caps(true, false), WIN, settings);
+        let mut host = FakeHost::default();
+        ui.logic(&ctx, &mut host);
+        assert_eq!(sent.borrow().len(), 3);
+        assert!(matches!(sent.borrow()[0], Command::Configure(_)));
+        assert_eq!(sent.borrow()[1..], [Command::CheckForUpdates { force: false }, Command::DestiniaCheck]);
+        assert!(ui.destinia_busy);
+        assert_eq!(ui.last_detect, 1_000);
+        ui.logic(&ctx, &mut host);
+        assert_eq!(sent.borrow().len(), 3, "startup work runs once");
+        now.set(1_000 + RESCAN_EVERY);
+        ui.logic(&ctx, &mut host);
+        assert_eq!(sent.borrow().last(), Some(&Command::Detect), "installed apps are looked at again now and then");
+        let info = |tag: &str| DestiniaReleaseInfo { tag: tag.into(), asset: "destinia.zip".into(), size: 7 };
+        events.borrow_mut().push(Event::DestiniaChecked(Ok(info("v0.5.7"))));
+        ui.logic(&ctx, &mut host);
+        assert!(!ui.destinia_busy);
+        assert_eq!(host.notes.len(), 1);
+        assert!(host.notes[0].1.contains("v0.5.7"), "{}", host.notes[0].1);
+        events.borrow_mut().push(Event::DestiniaChecked(Ok(info("v0.5.7"))));
+        ui.logic(&ctx, &mut host);
+        assert_eq!(host.notes.len(), 1, "the same Destinia release is announced once");
+        ui.settings.notify = false;
+        events.borrow_mut().push(Event::DestiniaChecked(Ok(info("v0.5.8"))));
+        ui.logic(&ctx, &mut host);
+        assert_eq!(host.notes.len(), 1);
+        assert_eq!(ui.settings.notified.get("destinia-private").map(String::as_str), Some("v0.5.8"));
+        events.borrow_mut().push(Event::LauncherRestarting);
+        ui.logic(&ctx, &mut host);
+        assert_eq!(host.quits, 1);
+        ui.logic(&ctx, &mut host);
+        assert_eq!(host.quits, 1, "restart is requested once");
+    }
+
 }
