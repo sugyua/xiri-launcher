@@ -342,3 +342,139 @@ fn chinese(tag: &str) -> Option<Lang> {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_is_english_first_with_unique_codes_and_consistent_metadata() {
+        let codes: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
+        assert_eq!(codes, ["en", "ru", "zh-CN", "de", "fr", "pt-BR", "es", "cs", "pl", "hu", "ja"]);
+        for (i, info) in LANGUAGES.iter().enumerate() {
+            assert!(!info.name.is_empty(), "{}", info.code);
+            assert!(!info.english_name.is_empty(), "{}", info.code);
+            assert!((1..=3).contains(&info.plural_forms), "{}", info.code);
+            // English is the built-in source language: no catalog file, and the
+            // only entry that does not claim complete menus. Every other
+            // language ships a catalog and claims completeness.
+            assert_eq!(info.source.is_empty(), i == 0, "{}", info.code);
+            assert_eq!(info.complete_menus, i != 0, "{}", info.code);
+            // Only the two CJK languages need a system font.
+            assert_eq!(info.script.is_some(), matches!(info.code, "zh-CN" | "ja"), "{}", info.code);
+        }
+        assert_eq!(Script::ALL, [Script::Chinese, Script::Japanese]);
+    }
+
+    #[test]
+    fn constants_all_and_index_agree_with_the_registry() {
+        let constants = [Lang::EN, Lang::RU, Lang::ZH_CN, Lang::DE, Lang::FR, Lang::PT_BR, Lang::ES, Lang::CS, Lang::PL, Lang::HU, Lang::JA];
+        let all: Vec<Lang> = Lang::all().collect();
+        assert_eq!(all, constants);
+        for (i, lang) in constants.iter().enumerate() {
+            assert_eq!(lang.index(), i);
+            assert_eq!(lang.code(), LANGUAGES[i].code);
+            assert_eq!(format!("{lang:?}"), format!("Lang({})", lang.code()));
+        }
+        assert_eq!(Lang::EN, Lang::from_code("en").unwrap());
+        assert_ne!(Lang::EN, Lang::RU);
+    }
+
+    #[test]
+    fn from_code_is_exact_but_case_insensitive() {
+        assert_eq!(Lang::from_code("PT-br"), Some(Lang::PT_BR));
+        assert_eq!(Lang::from_code("ZH-cn"), Some(Lang::ZH_CN));
+        assert_eq!(Lang::from_code("JA"), Some(Lang::JA));
+        // Exact codes only: a bare language prefix, surrounding whitespace,
+        // an unknown code and the empty string do not resolve here (prefix
+        // resolution is `lang_from_tag`'s job).
+        assert_eq!(Lang::from_code("pt"), None);
+        assert_eq!(Lang::from_code("zh"), None);
+        assert_eq!(Lang::from_code(" en"), None);
+        assert_eq!(Lang::from_code("en "), None);
+        assert_eq!(Lang::from_code("xx"), None);
+        assert_eq!(Lang::from_code(""), None);
+        assert_eq!(Lang::from_code("auto"), None);
+    }
+
+    #[test]
+    fn accessors_report_script_font_and_names() {
+        assert_eq!(Lang::ZH_CN.script(), Some(Script::Chinese));
+        assert_eq!(Lang::JA.script(), Some(Script::Japanese));
+        assert_eq!(Lang::RU.script(), None);
+        assert!(Lang::ZH_CN.needs_cjk_font());
+        assert!(Lang::JA.needs_cjk_font());
+        assert!(!Lang::EN.needs_cjk_font());
+        assert!(!Lang::PT_BR.needs_cjk_font());
+        assert!(!Lang::EN.complete_menus());
+        assert!(Lang::RU.complete_menus());
+        assert_eq!(Lang::PT_BR.name(), "Português (Brasil)");
+        assert_eq!(Lang::PT_BR.english_name(), "Portuguese (Brazil)");
+        assert_eq!(Lang::JA.english_name(), "Japanese");
+    }
+
+    #[test]
+    fn candidates_go_most_specific_first_and_strip_encoding_and_modifier() {
+        assert_eq!(candidates("ru_RU.UTF-8"), ["ru-ru", "ru"]);
+        assert_eq!(candidates("zh-Hans-CN"), ["zh-hans-cn", "zh-hans", "zh"]);
+        assert_eq!(candidates("de_DE@euro"), ["de-de", "de"]);
+        assert_eq!(candidates("EN"), ["en"]);
+        // Empty parts from leading, trailing or doubled separators are dropped.
+        assert_eq!(candidates("-ru--RU-"), ["ru-ru", "ru"]);
+        assert_eq!(candidates(""), Vec::<String>::new());
+        assert_eq!(candidates("---"), Vec::<String>::new());
+        assert_eq!(candidates(".UTF-8"), Vec::<String>::new());
+        assert_eq!(candidates("@euro"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn lang_from_tag_covers_portuguese_and_chinese_edges() {
+        // Any Portuguese tag resolves to the one Portuguese offered.
+        assert_eq!(lang_from_tag("pt-PT"), Some(Lang::PT_BR));
+        assert_eq!(lang_from_tag("pt_AO.UTF-8"), Some(Lang::PT_BR));
+        // A region that does not write Simplified, with no script given,
+        // does not resolve; an explicit Traditional script wins even when
+        // a Simplified one is also present.
+        assert_eq!(lang_from_tag("zh-MY"), None);
+        assert_eq!(lang_from_tag("zh-Hant-Hans"), None);
+        assert_eq!(lang_from_tag("zh-Hans-TW"), Some(Lang::ZH_CN));
+        // Extra subtags after a supported language still resolve, and the
+        // C/POSIX spellings survive encoding and modifier suffixes.
+        assert_eq!(lang_from_tag("de-DE-u-co-phonebk"), Some(Lang::DE));
+        assert_eq!(lang_from_tag("C.UTF-8@euro"), Some(Lang::EN));
+        assert_eq!(lang_from_tag("posix"), Some(Lang::EN));
+        assert_eq!(lang_from_tag("---"), None);
+    }
+
+    #[test]
+    fn simple_plural_rules_hit_their_boundaries() {
+        assert_eq!(plural_one_other(0), 1);
+        assert_eq!(plural_one_other(1), 0);
+        assert_eq!(plural_one_other(2), 1);
+        assert_eq!(plural_one_other(u64::MAX), 1);
+        // French counts 0 as singular.
+        assert_eq!(plural_zero_one(0), 0);
+        assert_eq!(plural_zero_one(1), 0);
+        assert_eq!(plural_zero_one(2), 1);
+        assert_eq!(plural_zero_one(u64::MAX), 1);
+        for n in [0, 1, 2, 100, u64::MAX] {
+            assert_eq!(plural_none(n), 0);
+        }
+    }
+
+    #[test]
+    fn every_language_plural_index_stays_within_its_forms() {
+        for info in &LANGUAGES {
+            for n in [0, 1, 2, 3, 4, 5, 11, 12, 14, 21, 22, 25, 100, 101, 111, 112, 121, 122, u64::MAX] {
+                assert!((info.plural)(n) < info.plural_forms, "{} plural({n}) = {} with {} forms", info.code, (info.plural)(n), info.plural_forms);
+            }
+        }
+    }
+
+    #[test]
+    fn catalog_is_parsed_once_and_cached_per_language() {
+        assert!(std::ptr::eq(Lang::RU.catalog(), Lang::RU.catalog()));
+        assert!(!std::ptr::eq(Lang::RU.catalog(), Lang::DE.catalog()));
+        assert!(std::ptr::eq(Lang::EN.catalog(), Lang::EN.catalog()));
+    }
+}
