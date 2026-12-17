@@ -145,4 +145,74 @@ mod tests {
         assert_eq!(trn(Lang::PT_BR, 1, one, other), "1 zqxjkvb");
         assert_eq!(trn(Lang::PT_BR, 3, one, other), "3 zqxjkvbs");
     }
+    #[test]
+    fn plain_lookup_hits_the_catalog_and_has_only_counts_plain_rows() {
+        assert_eq!(tr(Lang::PT_BR, "Settings"), "Configurações");
+        // English is the source: even a string every catalog has stays as written.
+        assert_eq!(tr(Lang::EN, "Settings"), "Settings");
+        assert!(has(Lang::PT_BR, "Settings"));
+        assert!(!has(Lang::EN, "Settings"));
+        // "Jan" exists only under the `month` context and "app.open" only as an
+        // `@id` row: neither is a plain row, so `has`/`tr` do not see them.
+        assert!(!has(Lang::PT_BR, "Jan"));
+        assert!(!has(Lang::PT_BR, "app.open"));
+        assert_eq!(tr(Lang::PT_BR, "Jan"), "Jan");
+    }
+
+    #[test]
+    fn context_lookup_wins_then_falls_back_to_the_plain_row() {
+        assert_eq!(tr_ctx(Lang::PT_BR, "month", "Jan"), "jan.");
+        // No row under this context: the plain translation answers instead of
+        // the English source.
+        assert_eq!(tr_ctx(Lang::PT_BR, "no-such-context", "Settings"), "Configurações");
+        // A real context that simply has no row for this string falls back the same way.
+        assert_eq!(tr_ctx(Lang::PT_BR, "photocraft", "Settings"), "Configurações");
+        assert_eq!(tr_ctx(Lang::EN, "month", "Jan"), "Jan");
+    }
+
+    #[test]
+    fn id_lookup_wins_over_the_label_then_falls_back_to_its_translation() {
+        // The id row answers, not the (different) label that was passed in.
+        assert_eq!(tr_id(Lang::PT_BR, "app.open", "Install"), "Abrir");
+        // Unknown id: the label's own translation is the fallback...
+        assert_eq!(tr_id(Lang::PT_BR, "no.such.id", "Install"), "Instalar");
+        // ...and an untranslated label comes back as written.
+        assert_eq!(tr_id(Lang::PT_BR, "no.such.id", "Zqxjkvb"), "Zqxjkvb");
+        assert_eq!(tr_id(Lang::EN, "app.open", "Open"), "Open");
+    }
+
+    #[test]
+    fn plural_with_a_catalog_row_uses_the_language_rule_and_fills_n() {
+        assert_eq!(trn(Lang::PT_BR, 1, "{n} app", "{n} apps"), "1 aplicativo");
+        assert_eq!(trn(Lang::PT_BR, 0, "{n} app", "{n} apps"), "0 aplicativos");
+        assert_eq!(trn(Lang::PT_BR, 2, "{n} app", "{n} apps"), "2 aplicativos");
+        // French counts 0 as singular, unlike the English fallback.
+        assert_eq!(trn(Lang::FR, 0, "{n} app", "{n} apps"), "0 application");
+        assert_eq!(trn(Lang::FR, 1, "{n} app", "{n} apps"), "1 application");
+        assert_eq!(trn(Lang::FR, 2, "{n} app", "{n} apps"), "2 applications");
+        // Russian has three forms; 11 is `many` even though 21 is `one`.
+        assert_eq!(trn(Lang::RU, 1, "{n} app", "{n} apps"), "1 приложение");
+        assert_eq!(trn(Lang::RU, 3, "{n} app", "{n} apps"), "3 приложения");
+        assert_eq!(trn(Lang::RU, 11, "{n} app", "{n} apps"), "11 приложений");
+        assert_eq!(trn(Lang::RU, 21, "{n} app", "{n} apps"), "21 приложение");
+        // A key whose English one/other forms are identical still resolves its row.
+        assert_eq!(trn(Lang::PT_BR, 1, "{n} min ago", "{n} min ago"), "há 1 min");
+        assert_eq!(trn(Lang::PT_BR, 5, "{n} min ago", "{n} min ago"), "há 5 min");
+    }
+
+    #[test]
+    fn message_translates_exact_rows_and_carries_template_parts_over() {
+        assert_eq!(message(Lang::PT_BR, "Download cancelled"), "Download cancelado");
+        assert_eq!(message(Lang::PT_BR, "Couldn't open PhotoCraft: no such file"), "Não foi possível abrir PhotoCraft: no such file");
+        assert_eq!(message(Lang::PT_BR, "PhotoCraft updated to 0.5.0"), "PhotoCraft atualizado para 0.5.0");
+        // English messages stay exactly as the control channel wrote them.
+        assert_eq!(message(Lang::EN, "Download cancelled"), "Download cancelled");
+    }
+
+    #[test]
+    fn fmt_leaves_the_outer_braces_of_a_nested_placeholder() {
+        assert_eq!(fmt("{{a}}", &[("a", "x")]), "{x}");
+        assert_eq!(fmt("{a}{a}", &[("a", "ç")]), "çç");
+        assert_eq!(fmt("{a} } {", &[("a", "x")]), "x } {");
+    }
 }
