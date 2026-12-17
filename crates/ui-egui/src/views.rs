@@ -1023,9 +1023,15 @@ fn lines_height(ui: &Ui, fonts: &[&FontId], gap: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use xiri_launcher_core::catalog::LAUNCHER_ID;
-    use xiri_launcher_core::{Arch, Asset, Platform, Release};
+    use xiri_launcher_core::protocol::{Backend, Capabilities, Event, LatestRelease};
+    use xiri_launcher_core::status::InstallSource;
+    use xiri_launcher_core::version;
+    use xiri_launcher_core::xiri::AppInfo;
+    use xiri_launcher_core::{Arch, Asset, Installed, Platform, Release};
+
+    use super::*;
+    use crate::settings::Settings;
 
     fn release() -> Release {
         let asset = |name: &str| Asset { name: name.into(), size: 0, url: format!("https://dl.example/{name}"), sha256: None };
@@ -1059,5 +1065,204 @@ mod tests {
     fn a_plain_linux_copy_still_gets_the_appimage() {
         let url = launcher_download(&release(), platform(), false).unwrap();
         assert_eq!(url, format!("https://dl.example/{LAUNCHER_ID}-0.4.1-linux-x86_64.AppImage"));
+    }
+
+    struct FakeBackend;
+    impl Backend for FakeBackend {
+        fn send(&mut self, _command: Command) {}
+        fn poll(&mut self) -> Vec<Event> {
+            Vec::new()
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities { manage_apps: true, reveal_label: "Show", self_update: false }
+        }
+        fn platform(&self) -> Option<Platform> {
+            Some(platform())
+        }
+        fn now(&self) -> i64 {
+            0
+        }
+    }
+
+    fn launcher() -> LauncherUi {
+        let ctx = egui::Context::default();
+        let settings = Settings { language: "en".into(), notify: false, ..Default::default() };
+        LauncherUi::new(&ctx, Box::new(FakeBackend), settings)
+    }
+
+    fn entry() -> AppEntry {
+        AppEntry::new(AppInfo {
+            id: "some-app".into(),
+            name: "Some App".into(),
+            tagline: String::new(),
+            repo: "some/some-app".into(),
+            color: [0; 3],
+            ink_light: [0; 3],
+            ink_dark: [0; 3],
+            default_branch: "main".into(),
+            manifest: None,
+            manifest_error: None,
+        })
+    }
+
+    fn with_release(mut e: AppEntry, tag: &str, assets: &[&str]) -> AppEntry {
+        e.latest = Some(LatestRelease::Found(Release {
+            tag: tag.into(),
+            version: version::parse(tag),
+            assets: assets.iter().map(|n| Asset { name: (*n).into(), size: 1, url: format!("https://dl.example/{n}"), sha256: None }).collect(),
+            ..Release::default()
+        }));
+        e
+    }
+
+    fn installed(v: Option<&str>) -> Installed {
+        Installed { version: v.and_then(version::parse), source: InstallSource::Launcher, location: String::new(), package: None }
+    }
+
+    fn primary(ui: &LauncherUi, e: &AppEntry, status: &AppStatus) -> (&'static str, String) {
+        match ui.primary_action(e, status) {
+            Primary::Install => ("install", String::new()),
+            Primary::Retry(label) => ("retry", label),
+            Primary::Update(v) => ("update", v),
+            Primary::Open => ("open", String::new()),
+            Primary::Download(url) => ("download", url),
+            Primary::Unavailable(label) => ("unavailable", label.to_string()),
+        }
+    }
+
+    #[test]
+    fn ago_text_follows_the_age_thresholds() {
+        let now = 2_000_000_000;
+        assert_eq!(ago_text(now, now), ago_text(now - 59, now), "under a minute is just now");
+        assert!(ago_text(now - 60, now).contains('1'), "a minute old says so");
+        assert!(ago_text(now - 5 * 60, now).contains('5'));
+        assert!(ago_text(now - 3 * 3600, now).contains('3'));
+        let yesterday = ago_text(now - 86_400, now);
+        assert_ne!(yesterday, ago_text(now - 2 * 86_400, now), "yesterday is its own wording");
+        assert!(ago_text(now - 5 * 86_400, now).contains('5'));
+        // Thirty days or older falls back to the calendar date itself.
+        assert_eq!(ago_text(now - 40 * 86_400, now), date_text(now - 40 * 86_400));
+    }
+
+    #[test]
+    fn grid_sort_now_maps_settings_onto_the_dropdown() {
+        let now = |sort, sort_descending| grid_sort_now(&Settings { sort, sort_descending, ..Default::default() });
+        assert_eq!(now(SortKey::Name, false), (SortKey::Name, false));
+        assert_eq!(now(SortKey::Name, true), (SortKey::Name, true), "the name direction is kept");
+        assert_eq!(now(SortKey::Released, false), (SortKey::Released, true), "released only sorts newest first");
+        assert_eq!(now(SortKey::Frequent, false), (SortKey::Frequent, true));
+        for other in [SortKey::Suite, SortKey::Status, SortKey::Installed, SortKey::Latest] {
+            assert_eq!(now(other, true), (SortKey::Name, false), "anything else reads as name, A to Z");
+        }
+        let labels: std::collections::HashSet<&str> = GRID_SORTS.iter().map(|s| grid_sort_label(*s)).collect();
+        assert_eq!(labels.len(), GRID_SORTS.len(), "each dropdown entry is labelled apart");
+        assert_eq!(grid_sort_label((SortKey::Released, false)), grid_sort_label((SortKey::Released, true)));
+    }
+
+    #[test]
+    fn version_line_covers_the_installed_and_latest_combinations() {
+        let mut e = with_release(entry(), "v0.5.0", &[]);
+        e.installed = Some(installed(Some("0.4.1")));
+        let line = version_line(&e, &AppStatus::UpdateAvailable);
+        assert!(line.contains("0.4.1") && line.contains("0.5.0"), "update line names both: {line}");
+        let line = version_line(&e, &AppStatus::UpToDate);
+        assert!(line.contains("0.4.1") && !line.contains("0.5.0"), "up to date names only its own: {line}");
+        let line = version_line(&e, &AppStatus::Available);
+        assert!(line.contains("0.4.1") && line.contains("0.5.0"), "both known outside an update: {line}");
+
+        e.installed = Some(installed(None));
+        let line = version_line(&e, &AppStatus::Available);
+        assert!(line.contains("0.5.0"), "installed without a version still names the latest: {line}");
+
+        let mut e = entry();
+        e.installed = Some(installed(Some("0.4.1")));
+        assert!(version_line(&e, &AppStatus::Installed).contains("0.4.1"));
+        e.installed = Some(installed(None));
+        assert!(!version_line(&e, &AppStatus::Installed).trim().is_empty(), "a plain installed is still said");
+
+        let e = with_release(entry(), "v0.5.0", &[]);
+        assert!(version_line(&e, &AppStatus::Available).contains("0.5.0"), "not installed names the release");
+
+        let e = entry();
+        assert!(!version_line(&e, &AppStatus::NoRelease).trim().is_empty(), "no release is said, not blank");
+        assert_eq!(version_line(&e, &AppStatus::Checking), " ", "nothing known yet keeps the line's height");
+    }
+
+    #[test]
+    fn version_line_dates_the_release_when_it_knows_when() {
+        let mut e = with_release(entry(), "v0.5.0", &[]);
+        if let Some(LatestRelease::Found(r)) = &mut e.latest {
+            r.published_at = Some(1_700_000_000);
+        }
+        assert!(version_line(&e, &AppStatus::Available).contains("2023"), "the release date rides along");
+    }
+
+    #[test]
+    fn primary_action_when_managing_apps() {
+        let ui = launcher();
+        let e = with_release(entry(), "v0.5.0", &[]);
+        assert_eq!(primary(&ui, &e, &AppStatus::Available).0, "install");
+        assert_eq!(primary(&ui, &e, &AppStatus::UpdateAvailable), ("update", "0.5.0".to_string()));
+        assert_eq!(primary(&ui, &e, &AppStatus::UpToDate).0, "open");
+        assert_eq!(primary(&ui, &e, &AppStatus::Installed).0, "open");
+
+        // A finished download waiting on the install step retries instead of downloading again.
+        let mut ready = with_release(entry(), "v0.5.0", &[]);
+        ready.ready = true;
+        assert_eq!(primary(&ui, &ready, &AppStatus::Available).0, "retry");
+        let (kind, label) = primary(&ui, &ready, &AppStatus::UpdateAvailable);
+        assert_eq!(kind, "retry");
+        assert!(label.contains("0.5.0"), "the retry names the version: {label}");
+
+        assert_eq!(primary(&ui, &e, &AppStatus::Checking).0, "unavailable");
+        assert_eq!(primary(&ui, &e, &AppStatus::NoRelease).0, "unavailable");
+        let (_, offline) = primary(&ui, &e, &AppStatus::Unavailable);
+        let mut failed = entry();
+        failed.latest = Some(LatestRelease::Failed("offline".into()));
+        let (_, with_failure) = primary(&ui, &failed, &AppStatus::Unavailable);
+        assert_ne!(offline, with_failure, "a failed lookup reads as offline, not merely unavailable");
+    }
+
+    #[test]
+    fn primary_action_when_only_browsing() {
+        let mut ui = launcher();
+        ui.caps.manage_apps = false;
+        let e = with_release(entry(), "v0.5.0", &["some-app-0.5.0-linux-x86_64.AppImage"]);
+        assert_eq!(primary(&ui, &e, &AppStatus::Available), ("download", "https://dl.example/some-app-0.5.0-linux-x86_64.AppImage".to_string()));
+        assert_eq!(primary(&ui, &e, &AppStatus::NoRelease).0, "unavailable", "no release outranks a download");
+        assert_eq!(primary(&ui, &e, &AppStatus::Checking).0, "unavailable");
+        let bare = with_release(entry(), "v0.5.0", &[]);
+        assert_eq!(primary(&ui, &bare, &AppStatus::Available).0, "unavailable", "nothing for this platform");
+        ui.platform = None;
+        assert_eq!(primary(&ui, &e, &AppStatus::Available).0, "unavailable", "no platform, no download");
+    }
+
+    #[test]
+    fn lines_height_adds_the_gap_between_lines_only() {
+        use egui_kittest::Harness;
+
+        let mut h = Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
+            |ui, state: &mut Vec<f32>| {
+                let id = egui::Id::new("views-test-fonts");
+                if !ui.ctx().data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
+                    theme::install_fonts(ui.ctx(), None);
+                    ui.ctx().data_mut(|d| d.insert_temp(id, true));
+                    return;
+                }
+                if !state.is_empty() {
+                    return;
+                }
+                let font = FontId::proportional(14.0);
+                state.push(lines_height(ui, &[], 4.0));
+                state.push(lines_height(ui, &[&font], 4.0));
+                state.push(lines_height(ui, &[&font, &font], 4.0));
+            },
+            Vec::new(),
+        );
+        h.run_steps(3);
+        let (none, one, two) = (h.state()[0], h.state()[1], h.state()[2]);
+        assert_eq!(none, 0.0, "no lines, no height");
+        assert!(one > 0.0);
+        assert!((two - (2.0 * one + 4.0)).abs() < 0.01, "two lines are two heights and one gap: {two} vs {one}");
     }
 }
