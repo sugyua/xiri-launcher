@@ -380,6 +380,7 @@ mod tests {
                 if state.0.is_none() {
                     let backend = FakeBackend { manage_apps, platform, dynamic };
                     state.0 = Some(LauncherUi::new(ui.ctx(), Box::new(backend), settings.clone()));
+                    return; // the launcher's fonts bind from the next frame
                 }
                 let (launcher, host, close) = state;
                 *close = launcher.as_mut().unwrap().settings_dialog(ui, host);
