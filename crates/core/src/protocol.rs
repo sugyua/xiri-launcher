@@ -79,7 +79,18 @@ pub enum Command {
 #[serde(default)]
 pub struct InstallLocations {
     pub root: Option<String>,
+    #[serde(default, deserialize_with = "null_as_default")]
     pub per_app: BTreeMap<String, String>,
+}
+
+/// A saved `null` reads as the default instead of failing the whole struct:
+/// one nulled field must not throw away every other setting beside it.
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 impl InstallLocations {
@@ -92,10 +103,13 @@ impl InstallLocations {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BackendOptions {
+    #[serde(default, deserialize_with = "null_as_default")]
     pub install_locations: InstallLocations,
     /// Package formats to install, best first (empty: the platform default).
+    #[serde(default, deserialize_with = "null_as_default")]
     pub kinds: Vec<PackageKind>,
     /// Offer pre-releases (`0.6.0-rc.1`) as updates.
+    #[serde(default, deserialize_with = "null_as_default")]
     pub prereleases: bool,
 }
 
@@ -386,6 +400,24 @@ mod tests {
         let mut locations = InstallLocations { root: Some("/Apps".into()), ..Default::default() };
         locations.per_app.insert("photocraft".into(), String::new());
         assert_eq!(locations.folder("photocraft"), Some(""));
+    }
+
+    #[test]
+    fn a_nulled_saved_field_reads_as_default_and_keeps_the_rest() {
+        // `null` is not "missing": without care it fails the whole struct and
+        // every setting saved beside it is lost with it.
+        assert_eq!(
+            serde_json::from_str::<BackendOptions>(r#"{"install_locations":null,"kinds":null,"prereleases":null}"#).unwrap(),
+            BackendOptions::default()
+        );
+        let mixed: BackendOptions = serde_json::from_str(r#"{"kinds":null,"prereleases":true}"#).unwrap();
+        assert!(mixed.kinds.is_empty());
+        assert!(mixed.prereleases);
+        let locations: InstallLocations = serde_json::from_str(r#"{"root":"/Apps","per_app":null}"#).unwrap();
+        assert_eq!(locations.folder("photocraft"), Some("/Apps"));
+        let locations: InstallLocations = serde_json::from_str(r#"{"root":null,"per_app":{"photocraft":"/P"}}"#).unwrap();
+        assert_eq!(locations.folder("photocraft"), Some("/P"));
+        assert_eq!(locations.folder("filmcraft"), None);
     }
 
     #[test]
