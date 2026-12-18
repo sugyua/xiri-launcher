@@ -10,12 +10,19 @@ pub fn extract_verified<R: Read + Seek>(reader: R, destination: &Path) -> Result
         return Err("Pacote com arquivos demais".into());
     }
     let mut names = HashSet::new();
+    // Files seen, and folders seen or implied by a nested entry: a name in both is a
+    // file/directory conflict, whichever entry came first. Sets, not a scan of every name
+    // per entry — at the 20,000-entry ceiling that scan is ~200 million formatted strings
+    // before anything is written, and a package that size is exactly what preflight is for.
+    let mut files = HashSet::new();
+    let mut dirs = HashSet::new();
     let mut total = 0u64;
     for index in 0..zip.len() {
         let file = zip.by_index(index).map_err(|e| e.to_string())?;
         let raw_name = file.name().map_err(|e| e.to_string())?;
         let name = raw_name.trim_end_matches('/');
-        if !valid_entry_path(name) || !names.insert(name.to_lowercase()) || file.is_symlink() {
+        let lower = name.to_lowercase();
+        if !valid_entry_path(name) || !names.insert(lower.clone()) || file.is_symlink() {
             return Err("ZIP contém caminho inválido, link ou nomes conflitantes".into());
         }
         total = total.checked_add(file.size()).ok_or("Tamanho inválido")?;
@@ -28,15 +35,19 @@ pub fn extract_verified<R: Read + Seek>(reader: R, destination: &Path) -> Result
                 prefix.push('/');
             }
             prefix.push_str(component);
-            if names.contains(&format!("file:{}", prefix.to_lowercase())) {
+            let prefix = prefix.to_lowercase();
+            if files.contains(&prefix) {
                 return Err("Arquivo usado como diretório".into());
             }
+            dirs.insert(prefix);
         }
-        if !file.is_dir() {
-            if names.iter().any(|n| n.starts_with(&format!("{}/", name.to_lowercase()))) {
+        if file.is_dir() {
+            dirs.insert(lower);
+        } else {
+            if dirs.contains(&lower) {
                 return Err("Conflito entre arquivo e diretório".into());
             }
-            names.insert(format!("file:{}", name.to_lowercase()));
+            files.insert(lower);
         }
     }
     for index in 0..zip.len() {
@@ -127,6 +138,42 @@ mod tests {
         });
         extract_verified(Cursor::new(fine), dir.path()).unwrap();
         assert_eq!(std::fs::read(dir.path().join("bin/app.exe")).unwrap(), b"app");
+    }
+
+    #[test]
+    fn an_explicit_folder_and_a_file_with_its_name_conflict_in_either_order() {
+        // The folder first, spelled out as its own entry: a later file cannot take its name,
+        // in any case — that is a duplicated name before it is a file/folder conflict.
+        let folder_first = zip_of(|writer| {
+            writer.add_directory("bin/", SimpleFileOptions::default()).unwrap();
+            writer.start_file("BIN", SimpleFileOptions::default()).unwrap();
+            writer.write_all(b"x").unwrap();
+        });
+        assert_eq!(rejected(folder_first), "ZIP contém caminho inválido, link ou nomes conflitantes");
+        // A nested folder first: its parent is a folder too, so a file cannot take that name.
+        let nested_first = zip_of(|writer| {
+            writer.add_directory("bin/sub/", SimpleFileOptions::default()).unwrap();
+            writer.start_file("bin", SimpleFileOptions::default()).unwrap();
+            writer.write_all(b"x").unwrap();
+        });
+        assert_eq!(rejected(nested_first), "Conflito entre arquivo e diretório");
+        // The file first: a later folder cannot be built inside it.
+        let file_first = zip_of(|writer| {
+            writer.start_file("bin", SimpleFileOptions::default()).unwrap();
+            writer.write_all(b"x").unwrap();
+            writer.add_directory("bin/sub/", SimpleFileOptions::default()).unwrap();
+        });
+        assert_eq!(rejected(file_first), "Arquivo usado como diretório");
+        // Many siblings in nested folders are not a conflict: all of them extract.
+        let many = zip_of(|writer| {
+            for n in 0..300 {
+                writer.start_file(format!("pasta{}/arquivo{n}.txt", n % 10), SimpleFileOptions::default()).unwrap();
+                writer.write_all(b"x").unwrap();
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        extract_verified(Cursor::new(many), dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("pasta9/arquivo299.txt")).unwrap(), b"x");
     }
 
     #[test]
