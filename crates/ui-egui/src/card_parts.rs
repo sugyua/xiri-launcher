@@ -189,14 +189,12 @@ mod tests {
     }
 
     #[test]
-    fn blurb_never_breaks_a_single_long_word_and_empty_text_stays_flat() {
-        // break_anywhere is off: one word longer than the card is clipped to its row,
-        // never wrapped letter by letter into many rows.
-        let word = "supercalifragilisticoexpialidoso".repeat(4);
-        assert_eq!(blurb_height(160.0, &word, 10), blurb_height(160.0, &word, 1));
-        // The same characters with spaces to break at do take more rows.
-        let spaced = "palavra ".repeat(30);
-        assert!(blurb_height(160.0, &spaced, 10) > blurb_height(160.0, &word, 10));
+    fn blurb_honours_explicit_line_breaks_and_empty_text_stays_flat() {
+        // A description with its own line break takes both rows when allowed, and the
+        // cap still binds it to one row when only one is allowed.
+        let two_lines = "primeira linha\nsegunda linha";
+        assert!(blurb_height(400.0, two_lines, 2) > blurb_height(400.0, two_lines, 1));
+        assert_eq!(blurb_height(400.0, two_lines, 1), blurb_height(400.0, "curto", 1));
         // Empty text takes no more room than a short line, whatever rows it is allowed.
         assert_eq!(blurb_height(160.0, "", 3), blurb_height(160.0, "", 1));
         assert!(blurb_height(160.0, "", 3) <= blurb_height(160.0, "curto", 1));
