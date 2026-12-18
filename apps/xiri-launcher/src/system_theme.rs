@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn scheme_rejects_string_float_and_wider_integer_lookalikes() {
-        assert_eq!(scheme(OwnedValue::from("1".to_string())), 0);
+        assert_eq!(Value::Str("1".into()).try_to_owned().map(scheme).ok(), Some(0));
         assert_eq!(scheme(OwnedValue::from(1.0_f64)), 0);
         assert_eq!(scheme(OwnedValue::from(1_u64)), 0);
         assert_eq!(scheme(OwnedValue::from(2_u16)), 0);
