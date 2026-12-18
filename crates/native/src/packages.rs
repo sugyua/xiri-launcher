@@ -19,7 +19,7 @@ pub struct Package {
 pub fn parse_dpkg(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|line| {
-            let mut f = line.split('|');
+            let mut f = line.split('|').map(str::trim);
             match (f.next(), f.next(), f.next()) {
                 (Some(name), Some("installed"), Some(ver)) => {
                     let name = name.split_once(':').map(|(n, _)| n).unwrap_or(name);
@@ -33,7 +33,15 @@ pub fn parse_dpkg(text: &str) -> Vec<(String, String)> {
 
 /// `rpm -qa --qf '%{NAME}|%{VERSION}\n'`.
 pub fn parse_rpm(text: &str) -> Vec<(String, String)> {
-    text.lines().filter_map(|line| line.split_once('|').and_then(|(n, v)| (!n.is_empty()).then(|| (n.to_string(), v.to_string())))).collect()
+    text.lines()
+        .filter_map(|line| {
+            let mut f = line.split('|').map(str::trim);
+            match (f.next(), f.next()) {
+                (Some(name), Some(ver)) if !name.is_empty() => Some((name.to_string(), ver.to_string())),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// `pacman -Q`: `name version` per line.
@@ -189,5 +197,49 @@ mod tests {
         assert!(find(pdf, &installed, &[InstallSource::Deb]).is_none());
         assert!(find(pdf, &installed, &[]).is_none());
         assert!(version_of(&Package { manager: InstallSource::Deb, name: "pdfcraft".into(), version: String::new() }).is_none());
+    }
+
+    #[test]
+    fn padded_fields_and_crlf_listings_still_match() {
+        // Output captured through a Windows-edited file or a padded column must not lose the
+        // package: the name the caller matches on carries no padding, whichever tool printed it.
+        assert_eq!(parse_dpkg(" photocraft:amd64 | installed | 0.5.0-1 \r\n"), [("photocraft".into(), "0.5.0-1".into())]);
+        assert_eq!(parse_rpm(" gridcraft | 0.3.0 \r\n"), [("gridcraft".into(), "0.3.0".into())]);
+        assert_eq!(parse_pacman("photocraft-bin\t0.5.0-1\r\n"), [("photocraft-bin".into(), "0.5.0-1".into())]);
+        assert_eq!(parse_flatpak_list(" ai.storyteller.photocraft \t 0.5.0 \r\n"), [("ai.storyteller.photocraft".into(), "0.5.0".into())]);
+        assert_eq!(parse_flatpak_info("     Version: 0.5.0  \r\n").as_deref(), Some("0.5.0"));
+        // A status that is merely similar is not "installed", padding or not.
+        assert!(parse_dpkg("photocraft|installed-ish|0.5.0-1\nphotocraft|Installed|0.5.0-1\n").is_empty());
+    }
+
+    #[test]
+    fn an_empty_version_still_counts_as_installed() {
+        // The version is unknown, not the package: dropping the row would report an installed
+        // app as missing and offer to install it again.
+        let photo = CraftApp::by_id("photocraft").unwrap();
+        for (manager, list) in [
+            (InstallSource::Deb, parse_dpkg("photocraft|installed|\n")),
+            (InstallSource::Rpm, parse_rpm("photocraft|\n")),
+            (InstallSource::Flatpak, parse_flatpak_list("ai.storyteller.photocraft\t\n")),
+        ] {
+            let installed = pkgs(manager, list);
+            let hit = find(photo, &installed, &[manager]).unwrap();
+            assert_eq!(hit.version, "");
+            assert!(version_of(hit).is_none());
+        }
+        // Extra separator fields are not part of the version, for rpm as for dpkg.
+        assert_eq!(parse_rpm("gridcraft|0.3.0|extra\n"), [("gridcraft".into(), "0.3.0".into())]);
+        assert_eq!(parse_dpkg("photocraft|installed|0.5.0-1|extra\n"), [("photocraft".into(), "0.5.0-1".into())]);
+    }
+
+    #[test]
+    fn flatpak_info_ignores_lookalike_lines() {
+        // Only the metadata line counts: a plural heading or a mention inside another field
+        // must not become the version the launcher compares against.
+        let info = "Versions: 9.9.9\nDescription: Version: 8.8.8\nVersion: 0.5.0\n";
+        assert_eq!(parse_flatpak_info(info).as_deref(), Some("0.5.0"));
+        assert_eq!(parse_flatpak_info("Versions: 9.9.9\n"), None);
+        // The first real Version: line wins over a later duplicate.
+        assert_eq!(parse_flatpak_info("Version: 0.5.0\nVersion: 0.6.0\n").as_deref(), Some("0.5.0"));
     }
 }
