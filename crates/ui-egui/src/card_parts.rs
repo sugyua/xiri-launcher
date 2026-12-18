@@ -160,4 +160,43 @@ mod tests {
         // Room to spare: the same long text fits in fewer rows, so it is shorter.
         assert!(blurb_height(800.0, long, 10) < many);
     }
+
+    #[test]
+    fn strip_version_normalizes_both_sides_and_never_deduplicates_the_jump() {
+        // Two-part and v-prefixed spellings are shown in the one normalized form.
+        let e = entry(Some(Some("v0.4")), found("0.5", None));
+        assert_eq!(strip_version(&e, &AppStatus::UpdateAvailable), "0.4.0 → 0.5.0");
+        // A pre-release suffix survives normalization on either side.
+        let e = entry(Some(Some("0.5.0-rc.1")), found("v0.5.0", None));
+        assert_eq!(strip_version(&e, &AppStatus::UpdateAvailable), "0.5.0-rc.1 → 0.5.0");
+        // The strip trusts the status: equal versions still draw the jump, so a stale
+        // UpdateAvailable is visible instead of silently looking up to date.
+        let e = entry(Some(Some("0.5.0")), found("v0.5.0", None));
+        assert_eq!(strip_version(&e, &AppStatus::UpdateAvailable), "0.5.0 → 0.5.0");
+    }
+
+    #[test]
+    fn last_updated_depends_only_on_the_release_date() {
+        // 2020-07-01 and 2026-07-01 UTC, both mid-year so no time zone moves the year.
+        let older = last_updated(&entry(None, found("v0.5.0", Some(1_593_561_600)))).expect("dated");
+        let newer = last_updated(&entry(None, found("v0.6.0", Some(1_782_864_000)))).expect("dated");
+        assert!(older.contains("2020"), "{older}");
+        assert!(newer.contains("2026"), "{newer}");
+        assert_ne!(older, newer);
+        // What is installed on this computer does not change the release's date line.
+        let installed = entry(Some(Some("0.5.0")), found("v0.6.0", Some(1_782_864_000)));
+        assert_eq!(last_updated(&installed), Some(newer));
+    }
+
+    #[test]
+    fn blurb_honours_explicit_line_breaks_and_empty_text_stays_flat() {
+        // A description with its own line break takes both rows when allowed, and the
+        // cap still binds it to one row when only one is allowed.
+        let two_lines = "primeira linha\nsegunda linha";
+        assert!(blurb_height(400.0, two_lines, 2) > blurb_height(400.0, two_lines, 1));
+        assert_eq!(blurb_height(400.0, two_lines, 1), blurb_height(400.0, "curto", 1));
+        // Empty text takes no more room than a short line, whatever rows it is allowed.
+        assert_eq!(blurb_height(160.0, "", 3), blurb_height(160.0, "", 1));
+        assert!(blurb_height(160.0, "", 3) <= blurb_height(160.0, "curto", 1));
+    }
 }
