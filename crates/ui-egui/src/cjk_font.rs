@@ -351,4 +351,91 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn face_index_matching_is_case_insensitive_but_exact() {
+        let inter: &[u8] = include_bytes!("../../../assets/fonts/Inter-Variable.ttf");
+        assert_eq!(face_index(inter, "inter"), Some(0));
+        assert_eq!(face_index(inter, "INTER"), Some(0));
+        // Exact apart from case: padding, a prefix and the style name are not the family.
+        assert_eq!(face_index(inter, " Inter"), None);
+        assert_eq!(face_index(inter, "Inter "), None);
+        assert_eq!(face_index(inter, "Inte"), None);
+        assert_eq!(face_index(inter, ""), None);
+        assert_eq!(face_index(inter, "Regular"), None);
+        // An index past the only face has no metrics, like data that is not a font.
+        assert_eq!(face_metrics(inter, 1), (0.0, 0.0));
+        assert_eq!(face_metrics(inter, u32::MAX), (0.0, 0.0));
+        assert_eq!(face_metrics(b"", 0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn read_rejects_missing_directories_and_oversized_files() {
+        let dir = std::env::temp_dir().join(format!("xiri-cjk-font-test-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        assert_eq!(read(&dir.join("missing.ttc")), None);
+        assert_eq!(read(&dir), None);
+        let small = dir.join("small.ttc");
+        assert!(std::fs::write(&small, b"font bytes").is_ok());
+        assert_eq!(read(&small), Some(b"font bytes".to_vec()));
+        // Sparse, so the limit is checked from the metadata without writing 100 MB.
+        let big = dir.join("big.ttc");
+        let created = std::fs::File::create(&big).and_then(|file| file.set_len(MAX_FONT_BYTES + 1));
+        assert!(created.is_ok(), "{created:?}");
+        assert_eq!(read(&big), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn candidate_lists_are_ordered_unique_and_named() {
+        assert_eq!(script_name(Script::Chinese), "Chinese");
+        assert_eq!(script_name(Script::Japanese), "Japanese");
+        assert!(script_families(Script::Chinese).contains("Microsoft YaHei"));
+        assert!(script_families(Script::Japanese).contains("Yu Gothic"));
+        for script in Script::ALL {
+            let list = candidates(script);
+            let unique: std::collections::HashSet<_> = list.iter().map(|c| (&c.path, c.family)).collect();
+            assert_eq!(unique.len(), list.len(), "duplicate candidate for {}", script_name(script));
+            assert!(list.iter().all(|c| !c.family.is_empty() && c.path.file_name().is_some()));
+        }
+        let chinese = candidates(Script::Chinese);
+        let japanese = candidates(Script::Japanese);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            // File-major: every directory for one file before the next file.
+            assert_eq!(chinese.len(), 34);
+            assert_eq!(chinese[0].path, Path::new("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"));
+            assert_eq!(chinese[0].family, "Noto Sans CJK SC");
+            assert_eq!(chinese[1].path, Path::new("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"));
+            assert_eq!(chinese[8].path, Path::new("/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf"));
+            assert_eq!(chinese[33].family, "WenQuanYi Zen Hei");
+            assert_eq!(japanese.len(), 88);
+            assert_eq!(japanese[0].family, "Noto Sans CJK JP");
+            assert_eq!(japanese[24].path, Path::new("/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf"));
+            assert_eq!(japanese[87].family, "VL PGothic");
+        }
+        #[cfg(target_os = "windows")]
+        {
+            use std::ffi::OsStr;
+            assert_eq!(chinese.len(), 2);
+            assert_eq!(chinese[0].path.file_name(), Some(OsStr::new("msyh.ttc")));
+            assert_eq!(chinese[0].family, "Microsoft YaHei");
+            assert_eq!(chinese[1].path.file_name(), Some(OsStr::new("simsun.ttc")));
+            assert_eq!(japanese.len(), 3);
+            assert_eq!(japanese[0].path.file_name(), Some(OsStr::new("YuGothR.ttc")));
+            assert_eq!(japanese[2].family, "MS Gothic");
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert!(chinese.len() >= 3);
+            assert_eq!(chinese[0].path, Path::new("/System/Library/Fonts/PingFang.ttc"));
+            assert_eq!(chinese[0].family, "PingFang SC");
+            assert!(!japanese.is_empty());
+            assert_eq!(japanese[0].family, "Hiragino Sans");
+        }
+        #[cfg(not(any(unix, target_os = "windows")))]
+        {
+            assert!(chinese.is_empty() && japanese.is_empty());
+        }
+    }
 }
