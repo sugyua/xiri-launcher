@@ -867,6 +867,11 @@ mod tests {
         let mut backend = backend(&shared);
         backend.send(Command::Uninstall { app: "sensor-panel".into() });
         wait_for(&shared, |event| matches!(event, Event::JobFinished { result: Err(error), .. } if error == "Não instalado"));
+        // Drain before the next command: both jobs report the same error, so
+        // waiting on the undrained list would match the uninstall's event,
+        // race ahead of the reveal job and get the final uninstall dropped
+        // as a duplicate while the reveal is still registered.
+        backend.poll();
         backend.send(Command::Reveal { app: "sensor-panel".into() });
         wait_for(
             &shared,
