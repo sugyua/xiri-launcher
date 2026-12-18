@@ -81,15 +81,15 @@ fn system() -> Option<SystemProxy> {
 /// SOCKS-only settings are ignored.
 pub fn windows_proxy_server(value: &str) -> Option<(String, Option<u16>)> {
     let entries: Vec<&str> = value.split([';', ' ']).map(str::trim).filter(|e| !e.is_empty()).collect();
-    let chosen = if entries.iter().any(|e| e.contains('=')) {
+    if entries.iter().any(|e| e.contains('=')) {
         let find = |scheme: &str| {
             entries.iter().find_map(|e| e.split_once('=').filter(|(k, _)| k.trim().eq_ignore_ascii_case(scheme)).map(|(_, v)| v.trim()))
         };
-        find("https").or_else(|| find("http"))?
-    } else {
-        entries.first().copied()?
-    };
-    host_port(chosen)
+        // An HTTPS entry that is there but unusable (left blank, a bad port) must not discard
+        // a usable HTTP one, just as `parse_scutil` falls back when HTTPS cannot be used.
+        return find("https").and_then(host_port).or_else(|| find("http").and_then(host_port));
+    }
+    host_port(entries.first().copied()?)
 }
 
 /// Splits `host:port`, `http://host:port/`, `[::1]:8080` and similar into host and port.
@@ -104,17 +104,20 @@ fn host_port(value: &str) -> Option<(String, Option<u16>)> {
     if rest.is_empty() || rest.contains(['@', '/', '?', '#']) {
         return None;
     }
+    // Port 0 is no proxy at all: refuse it here rather than hand ureq a port nothing
+    // listens on, so the caller can fall back (or connect directly) instead.
+    let port = |value: &str| value.parse::<u16>().ok().filter(|port| *port != 0);
     if rest.starts_with('[') {
         let (host, after) = rest.split_once(']')?;
         let host = format!("{host}]");
         return match after.strip_prefix(':') {
-            Some(port) => Some((host, Some(port.parse().ok()?))),
+            Some(value) => Some((host, Some(port(value)?))),
             None if after.is_empty() => Some((host, None)),
             None => None,
         };
     }
     match rest.split_once(':') {
-        Some((host, port)) if !host.is_empty() && !port.contains(':') => Some((host.to_string(), Some(port.parse().ok()?))),
+        Some((host, value)) if !host.is_empty() && !value.contains(':') => Some((host.to_string(), Some(port(value)?))),
         Some(_) => None,
         None => Some((rest.to_string(), None)),
     }
@@ -159,7 +162,8 @@ pub fn parse_scutil(out: &str) -> Option<SystemProxy> {
         }
         let host = get(&format!("{kind}Proxy")).filter(|h| !h.is_empty() && !h.contains(['@', '/', ' ']))?;
         let port = match get(&format!("{kind}Port")) {
-            Some(p) => Some(p.parse().ok()?),
+            // Port 0 is no proxy at all: skip this kind so the other can still be used.
+            Some(p) => Some(p.parse::<u16>().ok().filter(|port| *port != 0)?),
             None => None,
         };
         Some(SystemProxy { host: host.to_string(), port, bypass: bypass.clone(), source: "macOS proxy settings" })
@@ -198,6 +202,21 @@ mod tests {
         assert_eq!(windows_proxy_server("proxy.corp:notaport"), None);
         assert_eq!(windows_proxy_server("proxy.corp:99999"), None);
         assert_eq!(windows_proxy_server("user:pw@proxy.corp:8080"), None);
+        // Port 0 is no proxy at all, bracketed or not.
+        assert_eq!(windows_proxy_server("proxy.corp:0"), None);
+        assert_eq!(windows_proxy_server("[::1]:0"), None);
+    }
+
+    #[test]
+    fn windows_unusable_https_entry_falls_back_to_http() {
+        // The HTTPS entry is preferred only when it can actually be used: one left blank,
+        // with a bad port or with port 0 must not discard the usable HTTP entry.
+        assert_eq!(windows_proxy_server("https=;http=h1:8080"), hp("h1", Some(8080)));
+        assert_eq!(windows_proxy_server("https=h2:notaport;http=h1:8080"), hp("h1", Some(8080)));
+        assert_eq!(windows_proxy_server("https=h2:0;http=h1:8080"), hp("h1", Some(8080)));
+        assert_eq!(windows_proxy_server("https=user:pw@h2:443;http=h1:8080"), hp("h1", Some(8080)));
+        // Nothing usable on either side is still no proxy.
+        assert_eq!(windows_proxy_server("https=;http=h1:notaport"), None);
     }
 
     #[test]
@@ -232,6 +251,10 @@ mod tests {
     #[test]
     fn scutil_falls_back_to_http_proxy() {
         let out = SCUTIL.replace("HTTPSEnable : 1", "HTTPSEnable : 0");
+        let p = parse_scutil(&out).unwrap();
+        assert_eq!((p.host.as_str(), p.port), ("http.corp", Some(8080)));
+        // Enabled but on port 0 is unusable, so HTTP is used instead of a dead port.
+        let out = SCUTIL.replace("HTTPSPort : 3128", "HTTPSPort : 0");
         let p = parse_scutil(&out).unwrap();
         assert_eq!((p.host.as_str(), p.port), ("http.corp", Some(8080)));
     }
