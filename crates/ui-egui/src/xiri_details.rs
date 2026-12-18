@@ -199,7 +199,8 @@ mod tests {
             h.query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
                 .is_some()
         );
-        assert!(h.query_by_label(t("Checking…")).is_some());
+        // Both the disabled action button and the release line say it.
+        assert!(h.get_all_by_label(t("Checking…")).count() >= 2);
         assert!(h.query_by_label(t("No release published yet")).is_none());
 
         h.get_by_label(t("Close")).click();
