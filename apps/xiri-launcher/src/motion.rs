@@ -75,7 +75,7 @@ mod portal {
             // `ReadOne` is the newer call; older portals only have `Read`.
             ["ReadOne", "Read"].iter().find_map(|method| settings.call::<_, _, OwnedValue>(*method, &(namespace, key)).ok())
         };
-        let setting = |value: &Option<OwnedValue>| {
+        fn setting(value: &Option<OwnedValue>) -> Option<PortalSetting<'_>> {
             value.as_ref().map(|value| match plain(value) {
                 Value::U32(n) => PortalSetting::U32(*n),
                 Value::Bool(b) => PortalSetting::Bool(*b),
@@ -83,7 +83,7 @@ mod portal {
                 Value::F64(f) => PortalSetting::F64(*f),
                 _ => PortalSetting::Other,
             })
-        };
+        }
         let reduced_motion = read("org.freedesktop.appearance", "reduced-motion");
         let enable_animations = read("org.gnome.desktop.interface", "enable-animations");
         let kde_factor = read("org.kde.kdeglobals.KDE", "AnimationDurationFactor");
