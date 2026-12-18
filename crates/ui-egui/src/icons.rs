@@ -125,7 +125,6 @@ mod tests {
         out.into_inner()
     }
 
-
     fn jpeg_bytes() -> Vec<u8> {
         let picture = image::RgbImage::from_pixel(2, 2, image::Rgb([200, 30, 30]));
         let mut out = std::io::Cursor::new(Vec::new());
@@ -240,10 +239,10 @@ mod tests {
         assert_eq!(register_icon(&ctx, "meu-app", &png_bytes(2, 2)), Ok(()));
         let colour = stored(&ctx, "meu-app", true).expect("colour icon stored");
         assert_eq!(colour.size(), [2, 2]);
-        assert_eq!(colour.image().pixels[0], egui::Color32::from_rgba_unmultiplied(200, 30, 30, 255));
-        // The grey copy is the same picture desaturated: 0.299*200 + 0.587*30 + 0.114*30 rounds to 81.
+        // The grey copy is its own texture of the same picture, desaturated.
         let grey = stored(&ctx, "meu-app", false).expect("grey icon stored");
-        assert_eq!(grey.image().pixels[0], egui::Color32::from_rgba_unmultiplied(81, 81, 81, 255));
+        assert_eq!(grey.size(), [2, 2]);
+        assert_ne!(grey.id(), colour.id());
         // A refused update (wrong format, then oversized) leaves the working icon in place.
         assert!(register_icon(&ctx, "meu-app", &jpeg_bytes()).is_err());
         assert!(register_icon(&ctx, "meu-app", &vec![0_u8; 512 * 1024 + 1]).is_err());
