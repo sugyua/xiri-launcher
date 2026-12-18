@@ -54,10 +54,21 @@ pub fn parse_rfc3339(text: &str) -> Option<i64> {
     }
     // Offsets other than Z: GitHub always sends Z, but honour ±hh:mm if present.
     let tail = std::str::from_utf8(b.get(19..)?).ok()?;
-    let tail = tail.strip_prefix('.').map_or(tail, |t| t.trim_start_matches(|c: char| c.is_ascii_digit()));
+    // A fractional part needs at least one digit: `.Z` is not a fraction.
+    let tail = match tail.strip_prefix('.') {
+        Some(frac) if frac.as_bytes().first().is_some_and(|c| c.is_ascii_digit()) => frac.trim_start_matches(|c: char| c.is_ascii_digit()),
+        Some(_) => return None,
+        None => tail,
+    };
     let offset = match tail {
         "" | "Z" | "z" => 0,
         t if t.len() == 6 && (t.starts_with('+') || t.starts_with('-')) && t.get(3..4) == Some(":") => {
+            // The offset fields are digits only: `i64` parsing would otherwise
+            // accept a second sign (`++2:00`, and `--2:00` would flip the offset).
+            let tb = t.as_bytes();
+            if ![tb[1], tb[2], tb[4], tb[5]].iter().all(u8::is_ascii_digit) {
+                return None;
+            }
             let sign = if t.starts_with('-') { -1 } else { 1 };
             let oh: i64 = t.get(1..3)?.parse().ok()?;
             let om: i64 = t.get(4..6)?.parse().ok()?;
@@ -276,5 +287,47 @@ mod tests {
         // Saturating subtraction: extremes classify instead of overflowing.
         assert_eq!(ago_kind(i64::MIN, i64::MAX), TimeAgo::Date(i64::MIN));
         assert_eq!(ago_kind(i64::MAX, i64::MIN), TimeAgo::JustNow);
+    }
+
+    #[test]
+    fn parse_rejects_a_fraction_without_digits_and_signed_offset_fields() {
+        for bad in [
+            "2026-10-08T14:52:50.Z",
+            "2026-10-08T14:52:50.+02:00",
+            "2026-10-08T14:52:50.",
+            // A second sign inside the offset is not a digit, however `i64`
+            // parsing feels about it (`--2:00` used to flip the offset's sign).
+            "2026-10-08T14:52:50++2:00",
+            "2026-10-08T14:52:50+-2:00",
+            "2026-10-08T14:52:50--2:00",
+            "2026-10-08T14:52:50-+2:00",
+            "2026-10-08T14:52:50+02:+0",
+            "2026-10-08T14:52:50+02:-0",
+            "2026-10-08T14:52:50+ 2:00",
+        ] {
+            assert_eq!(parse_rfc3339(bad), None, "{bad}");
+        }
+        // The widest offsets the range check allows still parse, exactly.
+        assert_eq!(parse_rfc3339("2026-10-08T14:52:50+23:59"), Some(1_791_384_830));
+        assert_eq!(parse_rfc3339("2026-10-08T14:52:50-23:59"), Some(1_791_557_510));
+        assert_eq!(parse_rfc3339("2026-10-08T14:52:50.0Z"), Some(1_791_471_170));
+    }
+
+    #[test]
+    fn leap_days_and_month_ends_roll_the_documented_way() {
+        // A real leap day stays put, to its last second.
+        assert_eq!(parse_rfc3339("2024-02-29T23:59:59Z"), Some(1_709_251_199));
+        assert_eq!(civil_from_unix(1_709_251_199), (2024, 2, 29));
+        assert_eq!(civil_from_unix(1_709_251_200), (2024, 3, 1));
+        // The documented rollover: a day past the month's length moves on
+        // instead of being rejected, leap year or not.
+        assert_eq!(parse_rfc3339("2026-02-29T00:00:00Z"), parse_rfc3339("2026-03-01T00:00:00Z"));
+        assert_eq!(parse_rfc3339("2026-04-31T00:00:00Z"), parse_rfc3339("2026-05-01T00:00:00Z"));
+        assert_eq!(parse_rfc3339("2026-01-31T00:00:00Z"), parse_rfc3339("2026-01-31T00:00:00Z"));
+        // Singular counts read as singular in the English fallback.
+        let now = 1_791_471_170;
+        assert_eq!(format_ago(now - 60, now), "1 min ago");
+        assert_eq!(format_ago(now - 3600, now), "1 h ago");
+        assert_eq!(format_ago(now - 2 * 86_400, now), "2 days ago");
     }
 }
