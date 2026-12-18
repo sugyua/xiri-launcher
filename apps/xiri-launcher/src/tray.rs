@@ -7,12 +7,34 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+#[derive(Debug, PartialEq, Eq)]
 pub enum TrayAction {
     Toggle,
     Show,
     Check,
     Open(&'static str),
     Quit,
+}
+
+/// Where the menu's "All releases" item goes.
+const RELEASES_URL: &str = "https://github.com/sugyua/xiri-launcher/releases";
+
+/// The action a menu item asks for, by its id; `None` for an id that is none of ours (a
+/// separator, or a menu rebuilt since the handler was registered), which the handler ignores
+/// without waking the UI. The named items win over `links`, and the first link wins over a
+/// later one with the same id, so a duplicated id can never open the wrong page.
+fn menu_action<T: PartialEq>(id: &T, show: &T, check: &T, quit: &T, releases: &T, links: &[(T, &'static str)]) -> Option<TrayAction> {
+    if id == show {
+        Some(TrayAction::Show)
+    } else if id == check {
+        Some(TrayAction::Check)
+    } else if id == quit {
+        Some(TrayAction::Quit)
+    } else if id == releases {
+        Some(TrayAction::Open(RELEASES_URL))
+    } else {
+        links.iter().find(|(link, _)| link == id).map(|(_, url)| TrayAction::Open(url))
+    }
 }
 
 pub struct Tray {
@@ -85,19 +107,7 @@ impl Tray {
             let wake = wake.clone();
             let ids = (show_id.clone(), check_id.clone(), quit_id.clone(), discord_id);
             MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
-                let action = if e.id == ids.0 {
-                    TrayAction::Show
-                } else if e.id == ids.1 {
-                    TrayAction::Check
-                } else if e.id == ids.2 {
-                    TrayAction::Quit
-                } else if e.id == ids.3 {
-                    TrayAction::Open("https://github.com/sugyua/xiri-launcher/releases")
-                } else if let Some((_, url)) = links.iter().find(|(id, _)| *id == e.id) {
-                    TrayAction::Open(url)
-                } else {
-                    return;
-                };
+                let Some(action) = menu_action(&e.id, &ids.0, &ids.1, &ids.2, &ids.3, &links) else { return };
                 if matches!(action, TrayAction::Quit) {
                     on_quit();
                 }
@@ -180,5 +190,50 @@ mod tests {
         assert!(two.contains('2'), "{two}");
         assert_ne!(one, two, "singular and plural read differently");
         assert!(tooltip(10, lang).contains("10"));
+    }
+
+    #[test]
+    fn the_tooltip_reads_exactly_in_each_plural_system() {
+        // Named languages, not the current one: the tray is drawn in whatever language the
+        // user picked, and a broken catalog row or plural rule must fail here, not on screen.
+        assert_eq!(tooltip(0, i18n::Lang::PT_BR), "Xiri Launcher", "no updates, no count, in any language");
+        assert_eq!(tooltip(1, i18n::Lang::EN), "Xiri Launcher · 1 update available");
+        assert_eq!(tooltip(2, i18n::Lang::EN), "Xiri Launcher · 2 updates available");
+        assert_eq!(tooltip(1, i18n::Lang::PT_BR), "Xiri Launcher · 1 atualização disponível");
+        assert_eq!(tooltip(2, i18n::Lang::PT_BR), "Xiri Launcher · 2 atualizações disponíveis");
+        // Russian has three forms: one (but not 11), few, many.
+        assert_eq!(tooltip(1, i18n::Lang::RU), "Xiri Launcher · 1 обновление");
+        assert_eq!(tooltip(21, i18n::Lang::RU), "Xiri Launcher · 21 обновление");
+        assert_eq!(tooltip(2, i18n::Lang::RU), "Xiri Launcher · 2 обновления");
+        assert_eq!(tooltip(5, i18n::Lang::RU), "Xiri Launcher · 5 обновлений");
+        assert_eq!(tooltip(11, i18n::Lang::RU), "Xiri Launcher · 11 обновлений");
+        // Japanese does not inflect for number: one form, only the count changes.
+        assert_eq!(tooltip(1, i18n::Lang::JA), "Xiri Launcher · 1 件の更新があります");
+        assert_eq!(tooltip(3, i18n::Lang::JA), "Xiri Launcher · 3 件の更新があります");
+    }
+
+    #[test]
+    fn every_menu_item_maps_to_its_own_action() {
+        let links = [("website", "https://example.invalid/site"), ("github", "https://example.invalid/repo")];
+        let act = |id: &str| menu_action(&id, &"show", &"check", &"quit", &"releases", &links);
+        assert_eq!(act("show"), Some(TrayAction::Show));
+        assert_eq!(act("check"), Some(TrayAction::Check));
+        assert_eq!(act("quit"), Some(TrayAction::Quit));
+        assert_eq!(act("releases"), Some(TrayAction::Open(RELEASES_URL)));
+        assert_eq!(act("website"), Some(TrayAction::Open("https://example.invalid/site")));
+        assert_eq!(act("github"), Some(TrayAction::Open("https://example.invalid/repo")));
+        // An id that is none of ours asks for nothing: no action, no wake-up.
+        assert_eq!(act("separator"), None);
+        assert_eq!(act(""), None);
+    }
+
+    #[test]
+    fn a_duplicated_menu_id_never_opens_the_wrong_page() {
+        // The named items are checked before the links, so even if a link somehow carried
+        // Quit's id, picking it would quit rather than open a page.
+        let links = [("quit", "https://example.invalid/quit"), ("site", "https://example.invalid/first"), ("site", "https://example.invalid/second")];
+        assert_eq!(menu_action(&"quit", &"show", &"check", &"quit", &"releases", &links), Some(TrayAction::Quit));
+        // And between two links with one id, the first registered wins.
+        assert_eq!(menu_action(&"site", &"show", &"check", &"quit", &"releases", &links), Some(TrayAction::Open("https://example.invalid/first")));
     }
 }
