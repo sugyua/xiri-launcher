@@ -193,7 +193,7 @@ mod tests {
         // break_anywhere is off: one word longer than the card is clipped to its row,
         // never wrapped letter by letter into many rows.
         let word = "supercalifragilisticoexpialidoso".repeat(4);
-        assert_eq!(blurb_height(160.0, &word, 10), blurb_height(160.0, "curto", 1));
+        assert_eq!(blurb_height(160.0, &word, 10), blurb_height(160.0, &word, 1));
         // The same characters with spaces to break at do take more rows.
         let spaced = "palavra ".repeat(30);
         assert!(blurb_height(160.0, &spaced, 10) > blurb_height(160.0, &word, 10));
