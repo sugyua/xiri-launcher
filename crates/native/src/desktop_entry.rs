@@ -87,25 +87,54 @@ pub fn render(app: &CraftApp, appimage: &Path, icon: bool) -> Option<String> {
     Some(text)
 }
 
+/// The lines of the main `[Desktop Entry]` group. An entry with no group header at all is read
+/// whole (some tools write them loosely); a `[Desktop Action ...]` group's keys are its own and
+/// never the entry's, so its `Exec=` is not the program the entry runs.
+fn main_entry_lines(text: &str) -> Vec<&str> {
+    let mut section: Option<&str> = None;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() > 2 {
+            section = Some(&trimmed[1..trimmed.len() - 1]);
+            continue;
+        }
+        if section.is_none() || section == Some("Desktop Entry") {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
 /// Whether the launcher wrote this entry.
 pub fn is_ours(text: &str) -> bool {
-    text.lines().any(|l| l.trim() == MARKER)
+    main_entry_lines(text).iter().any(|l| l.trim() == MARKER)
 }
 
 /// The program an entry's `Exec=` runs: its first argument, unquoted. Reads the launcher's own
 /// quoting and the plain `Exec="<path>" %F` the apps' AppImages write for themselves.
 pub fn exec_program(text: &str) -> Option<String> {
-    let line = text.lines().find_map(|l| l.strip_prefix("Exec="))?;
-    // String-value escapes first, then the quoting rule.
+    // Spaces around the `=` are the spec's to ignore; lookalike keys (`ExecFoo=`, a localized
+    // `Exec[en]=`, a comment) are not the entry's `Exec`.
+    let line = main_entry_lines(text).into_iter().find_map(|l| l.trim_start().strip_prefix("Exec")?.trim_start().strip_prefix('='))?;
+    // String-value escapes first, then the quoting rule. An escaped space (`\s`, `\ `) is part
+    // of the program's path, not the gap before its arguments, so escaped whitespace rides
+    // through the split below as a spare private-use character the line itself does not hold.
+    let mut spare = ('\u{E000}'..='\u{F8FF}').filter(|c| !line.contains(*c));
+    let space = spare.next().unwrap_or('\u{E000}');
+    let tab = spare.next().unwrap_or('\u{E001}');
+    let newline = spare.next().unwrap_or('\u{E002}');
+    let carriage = spare.next().unwrap_or('\u{E003}');
     let mut unescaped = String::with_capacity(line.len());
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
         if c == '\\' {
             match chars.next() {
-                Some('s') => unescaped.push(' '),
-                Some('n') => unescaped.push('\n'),
-                Some('t') => unescaped.push('\t'),
-                Some('r') => unescaped.push('\r'),
+                Some('s' | ' ') => unescaped.push(space),
+                Some('n') => unescaped.push(newline),
+                Some('t') => unescaped.push(tab),
+                Some('r') => unescaped.push(carriage),
+                Some(other) if other.is_whitespace() => unescaped.push(space),
                 Some(other) => unescaped.push(other),
                 None => unescaped.push('\\'),
             }
@@ -128,11 +157,12 @@ pub fn exec_program(text: &str) -> Option<String> {
     } else {
         out.extend(chars.take_while(|c| !c.is_whitespace()));
     }
-    // An unquoted first token starting with % is a field code, not a program.
-    if !quoted && out.starts_with('%') {
+    // An unquoted first token starting with % is a field code, not a program; `%%` is a literal
+    // percent and may well start a path.
+    if !quoted && out.starts_with('%') && !out.starts_with("%%") {
         return None;
     }
-    let out = out.replace("%%", "%");
+    let out = out.replace(space, " ").replace(tab, "\t").replace(newline, "\n").replace(carriage, "\r").replace("%%", "%");
     (!out.is_empty()).then_some(out)
 }
 
@@ -210,5 +240,70 @@ mod tests {
         assert_eq!(exec_quote(Path::new("")), None);
         assert_eq!(exec_quote(Path::new("/a\tb.AppImage")), None);
         assert!(render(app("photocraft"), Path::new(""), true).is_none());
+    }
+
+    #[test]
+    fn an_action_groups_exec_and_marker_are_not_the_entrys() {
+        // A desktop action runs its own command; the entry's program is the main group's.
+        let text = "[Desktop Entry]\nName=x\nExec=/main.AppImage %F\n\n[Desktop Action new]\nName=New\nExec=/action.AppImage\n";
+        assert_eq!(exec_program(text).as_deref(), Some("/main.AppImage"));
+        // With no main Exec at all, an action's does not stand in for it.
+        let action_only = "[Desktop Entry]\nName=x\n\n[Desktop Action new]\nExec=/action.AppImage\n";
+        assert_eq!(exec_program(action_only), None);
+        // The marker counts only where the launcher writes it, in the main group.
+        assert!(!is_ours("[Desktop Entry]\nName=x\n\n[Desktop Action new]\nX-ArtCraft-Launcher=true\n"));
+        assert!(is_ours("[Desktop Entry]\nX-ArtCraft-Launcher=true\n\n[Desktop Action new]\nExec=/a\n"));
+        // An entry with no group header is still read whole.
+        assert_eq!(exec_program("Exec=/loose.AppImage %F\n").as_deref(), Some("/loose.AppImage"));
+        assert!(is_ours("X-ArtCraft-Launcher=true\n"));
+    }
+
+    #[test]
+    fn escaped_whitespace_stays_in_the_program_and_percent_is_literal_when_doubled() {
+        // `\s` and `\ ` are a space inside the path, not the gap before the arguments.
+        assert_eq!(exec_program("[Desktop Entry]\nExec=/home/ana/My\\sApps/p.AppImage %F\n").as_deref(), Some("/home/ana/My Apps/p.AppImage"));
+        assert_eq!(exec_program("[Desktop Entry]\nExec=/a\\ b/p.AppImage %F\n").as_deref(), Some("/a b/p.AppImage"));
+        // `%%` is a literal percent, even at the start of the path; a lone field code is not.
+        assert_eq!(exec_program("[Desktop Entry]\nExec=%%/p.AppImage %F\n").as_deref(), Some("%/p.AppImage"));
+        assert_eq!(exec_program("[Desktop Entry]\nExec=%% %F\n").as_deref(), Some("%"));
+        assert_eq!(exec_program("[Desktop Entry]\nExec=%F\n"), None);
+        assert_eq!(exec_program("[Desktop Entry]\nExec=%\n"), None);
+    }
+
+    #[test]
+    fn spaces_around_the_equals_are_ignored_and_lookalike_keys_are_not_exec() {
+        assert_eq!(exec_program("[Desktop Entry]\nExec = /spaced.AppImage %F\n").as_deref(), Some("/spaced.AppImage"));
+        assert_eq!(exec_program("[Desktop Entry]\n  Exec=/indented.AppImage %F\n").as_deref(), Some("/indented.AppImage"));
+        let lookalikes = "[Desktop Entry]\n#Exec=/comment.AppImage\nExecFoo=/suffix.AppImage\nExec[en]=/localized.AppImage\nExec=/real.AppImage %F\n";
+        assert_eq!(exec_program(lookalikes).as_deref(), Some("/real.AppImage"));
+    }
+
+    #[test]
+    fn render_escapes_the_name_and_tagline_and_an_unknown_app_falls_back() {
+        // A name or tagline holding a line break must not smuggle in keys of its own.
+        let odd = CraftApp {
+            id: "novo",
+            name: "Novo\nExec=/evil",
+            tagline: "a\\b\tc\rd",
+            color: [0, 0, 0],
+            ink_light: [0, 0, 0],
+            ink_dark: [0, 0, 0],
+            repo: "sugyua/novo",
+            former_ids: &[],
+            former_names: &[],
+        };
+        let text = render(&odd, Path::new("/x/novo.AppImage"), true).unwrap();
+        assert!(text.contains("Name=Novo\\nExec=/evil\n"), "{text}");
+        assert!(text.contains("Comment=a\\\\b\\tc\\rd\n"), "{text}");
+        assert_eq!(text.lines().filter(|l| l.starts_with("Exec=")).count(), 1, "{text}");
+        assert_eq!(exec_program(&text).as_deref(), Some("/x/novo.AppImage"));
+        // Not in the suite table: plain Graphics, its own bundle id as class and icon.
+        assert_eq!(meta(&odd), ("Graphics;", None));
+        assert!(text.contains("Categories=Graphics;\n"), "{text}");
+        assert!(text.contains("Icon=ai.storyteller.novo\n"), "{text}");
+        assert!(text.contains("StartupWMClass=ai.storyteller.novo\n"), "{text}");
+        // Control characters beyond the line break are refused in an Exec path too.
+        assert_eq!(exec_quote(Path::new("/a\u{7f}b.AppImage")), None);
+        assert_eq!(exec_quote(Path::new("/a\u{85}b.AppImage")), None);
     }
 }
