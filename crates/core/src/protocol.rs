@@ -79,7 +79,6 @@ pub enum Command {
 #[serde(default)]
 pub struct InstallLocations {
     pub root: Option<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
     pub per_app: BTreeMap<String, String>,
 }
 
@@ -413,8 +412,8 @@ mod tests {
         let mixed: BackendOptions = serde_json::from_str(r#"{"kinds":null,"prereleases":true}"#).unwrap();
         assert!(mixed.kinds.is_empty());
         assert!(mixed.prereleases);
-        let locations: InstallLocations = serde_json::from_str(r#"{"root":"/Apps","per_app":null}"#).unwrap();
-        assert_eq!(locations.folder("photocraft"), Some("/Apps"));
+        // InstallLocations itself is persisted by eframe (RON, no nulls), so
+        // only the JSON-facing options above carry the null tolerance.
         let locations: InstallLocations = serde_json::from_str(r#"{"root":null,"per_app":{"photocraft":"/P"}}"#).unwrap();
         assert_eq!(locations.folder("photocraft"), Some("/P"));
         assert_eq!(locations.folder("filmcraft"), None);
