@@ -121,12 +121,10 @@ pub fn exec_program(text: &str) -> Option<String> {
     // of the program's path, not the gap before its arguments, so escaped whitespace rides
     // through the split below as a spare private-use character the line itself does not hold.
     let mut spare = ('\u{E000}'..='\u{F8FF}').filter(|c| !line.contains(*c));
-    let (space, tab, newline, carriage) = (
-        spare.next().unwrap_or('\u{E000}'),
-        spare.next().unwrap_or('\u{E001}'),
-        spare.next().unwrap_or('\u{E002}'),
-        spare.next().unwrap_or('\u{E003}'),
-    );
+    let space = spare.next().unwrap_or('\u{E000}');
+    let tab = spare.next().unwrap_or('\u{E001}');
+    let newline = spare.next().unwrap_or('\u{E002}');
+    let carriage = spare.next().unwrap_or('\u{E003}');
     let mut unescaped = String::with_capacity(line.len());
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
@@ -164,12 +162,7 @@ pub fn exec_program(text: &str) -> Option<String> {
     if !quoted && out.starts_with('%') && !out.starts_with("%%") {
         return None;
     }
-    let out = out
-        .replace(space, " ")
-        .replace(tab, "\t")
-        .replace(newline, "\n")
-        .replace(carriage, "\r")
-        .replace("%%", "%");
+    let out = out.replace(space, " ").replace(tab, "\t").replace(newline, "\n").replace(carriage, "\r").replace("%%", "%");
     (!out.is_empty()).then_some(out)
 }
 
