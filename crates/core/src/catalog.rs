@@ -26,12 +26,16 @@ pub struct CraftApp {
     pub former_ids: &'static [&'static str],
     /// Older display names its installers registered (PdfCraft's MSI said PrintCraft until 0.2.1).
     pub former_names: &'static [&'static str],
+    /// Full bundle/Flatpak/desktop id, when it is not `ai.storyteller.<id>` (the launcher's
+    /// own is `io.github.sugyua.xiri-launcher`, as its packaging declares).
+    pub app_id: Option<&'static str>,
 }
 
 impl CraftApp {
-    /// `ai.storyteller.<id>`: macOS bundle id, Flatpak id and Linux desktop-file id.
+    /// macOS bundle id, Flatpak id and Linux desktop-file id: [`CraftApp::app_id`] when the
+    /// app declares one, else `ai.storyteller.<id>`.
     pub fn bundle_id(&self) -> String {
-        format!("ai.storyteller.{}", self.id)
+        self.app_id.map_or_else(|| format!("ai.storyteller.{}", self.id), str::to_string)
     }
 
     pub fn releases_url(&self) -> String {
@@ -69,7 +73,7 @@ const fn app(
     [color, ink_light, ink_dark]: [[u8; 3]; 3],
     repo: &'static str,
 ) -> CraftApp {
-    CraftApp { id, name, tagline, color, ink_light, ink_dark, repo, former_ids: &[], former_names: &[] }
+    CraftApp { id, name, tagline, color, ink_light, ink_dark, repo, former_ids: &[], former_names: &[], app_id: None }
 }
 
 /// The Xiri App Library, in display order matching getartcraft.com:
@@ -165,18 +169,24 @@ pub const DISCORD_APP_URL: &str = "https://github.com/sugyua";
 /// Xiri Launcher itself, described like a Craft App so it can update itself with the same
 /// machinery (asset names `xiri-launcher-<ver>-…`, bundle id `io.github.sugyua.xiri-launcher`,
 /// `Xiri Launcher.app`). Not part of [`SUITE`].
-pub const LAUNCHER: CraftApp = app(
-    "xiri-launcher",
-    "Xiri Launcher",
-    "Installs and updates the Xiri App Library",
-    [[0x0b, 0x0b, 0x0c], [0x0b, 0x0b, 0x0c], [0xf2, 0xf1, 0xee]],
-    "sugyua/xiri-launcher",
-);
+pub const LAUNCHER: CraftApp = CraftApp {
+    app_id: Some(LAUNCHER_BUNDLE_ID),
+    ..app(
+        "xiri-launcher",
+        "Xiri Launcher",
+        "Installs and updates the Xiri App Library",
+        [[0x0b, 0x0b, 0x0c], [0x0b, 0x0b, 0x0c], [0xf2, 0xf1, 0xee]],
+        "sugyua/xiri-launcher",
+    )
+};
 
 /// The launcher's own repo, checked so it can say when a newer launcher is out.
 pub const LAUNCHER_REPO: &str = "sugyua/xiri-launcher";
 /// The launcher's own asset stem.
 pub const LAUNCHER_ID: &str = "xiri-launcher";
+/// The launcher's own bundle/Flatpak/desktop id, as its packaging declares it (macOS
+/// `Info.plist`, the Flatpak manifests, the Linux desktop file) — not `ai.storyteller.…`.
+pub const LAUNCHER_BUNDLE_ID: &str = "io.github.sugyua.xiri-launcher";
 
 #[cfg(test)]
 mod tests {
@@ -269,6 +279,11 @@ mod tests {
         assert_eq!(LAUNCHER.repo, LAUNCHER_REPO);
         assert_eq!(LAUNCHER.repo_url(), "https://github.com/sugyua/xiri-launcher");
         assert_eq!(LAUNCHER.releases_url(), "https://github.com/sugyua/xiri-launcher/releases");
+        // Its bundle id is the one the packaging declares, not the suite's
+        // `ai.storyteller.<id>` shape: self-update matches the macOS bundle, the Flatpak
+        // app and the Arch package by it, so the suite shape would never match any of them.
+        assert_eq!(LAUNCHER.bundle_id(), "io.github.sugyua.xiri-launcher");
+        assert_eq!(LAUNCHER.bundle_id(), LAUNCHER_BUNDLE_ID);
         assert_eq!(LAUNCHER.stems().collect::<Vec<_>>(), ["xiri-launcher"]);
         assert_eq!(LAUNCHER.names().collect::<Vec<_>>(), ["Xiri Launcher"]);
         assert!(!SUITE.contains(&LAUNCHER));
