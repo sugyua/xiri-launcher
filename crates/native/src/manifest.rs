@@ -37,7 +37,12 @@ impl Manifest {
     pub fn load(path: &Path) -> Self {
         let Some(apps) = std::fs::read(path)
             .ok()
-            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .and_then(|b| {
+                // A UTF-8 byte order mark (a Windows editor saving the file) is not part of
+                // the JSON; without stripping it every record would read as lost.
+                let b = if b.starts_with(&[0xef, 0xbb, 0xbf]) { &b[3..] } else { &b[..] };
+                serde_json::from_slice::<serde_json::Value>(b).ok()
+            })
             .and_then(|v| v.get("apps").and_then(serde_json::Value::as_object).cloned())
         else {
             return Self::default();
@@ -160,5 +165,61 @@ mod tests {
         let loaded = Manifest::load(&path);
         assert_eq!(loaded.apps.len(), 1);
         assert_eq!(loaded.apps["x"].kind, PackageKind::Deb);
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_lose_every_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("installed.json");
+        let mut m = Manifest::default();
+        m.apps.insert(
+            "photocraft".into(),
+            Record { version: "0.5.0".into(), kind: PackageKind::AppImage, path: "/x/y".into(), installed_at: 1, files: vec![], needs_root: false },
+        );
+        m.save(&path).unwrap();
+        // The same file after a Windows editor saved it: BOM in front, CRLF line endings.
+        let text = std::fs::read_to_string(&path).unwrap().replace('\n', "\r\n");
+        let mut bytes = vec![0xef, 0xbb, 0xbf];
+        bytes.extend_from_slice(text.as_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(Manifest::load(&path), m);
+    }
+
+    #[test]
+    fn records_with_wrongly_typed_fields_are_skipped_not_fatal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("installed.json");
+        std::fs::write(
+            &path,
+            br#"{"apps":{
+                "good":{"version":"1.0.0","kind":"Deb","path":"/x/good","installed_at":1},
+                "float-time":{"version":"1","kind":"Deb","path":"/x/a","installed_at":1.5},
+                "string-files":{"version":"1","kind":"Deb","path":"/x/b","installed_at":1,"files":[42]},
+                "string-root":{"version":"1","kind":"Deb","path":"/x/c","installed_at":1,"needs_root":"yes"},
+                "no-path":{"version":"1","kind":"Deb","installed_at":1}
+            }}"#,
+        )
+        .unwrap();
+        let loaded = Manifest::load(&path);
+        assert_eq!(loaded.apps.keys().map(String::as_str).collect::<Vec<_>>(), ["good"]);
+    }
+
+    #[test]
+    fn load_and_save_fail_softly_on_a_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("installed.json");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("keep.txt"), b"keep").unwrap();
+        // A directory where the manifest belongs reads as empty and refuses the save,
+        // leaving whatever is inside untouched.
+        assert_eq!(Manifest::load(&path), Manifest::default());
+        assert!(Manifest::default().save(&path).is_err());
+        assert_eq!(std::fs::read(path.join("keep.txt")).unwrap(), b"keep");
+        // Saving over garbage replaces it whole and leaves no temporary file behind.
+        let file = dir.path().join("other.json");
+        std::fs::write(&file, b"{not json").unwrap();
+        Manifest::default().save(&file).unwrap();
+        assert_eq!(Manifest::load(&file), Manifest::default());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }
