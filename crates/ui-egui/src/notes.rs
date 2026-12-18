@@ -214,4 +214,79 @@ mod tests {
         assert_eq!(full_changelog(&Line::Bullet("**Full Changelog**: https://github.com/a/b", None)), None);
         assert_eq!(full_changelog(&Line::Blank), None);
     }
+
+    #[test]
+    fn empty_notes_say_so_instead_of_showing_nothing() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        for notes in ["", "  \n\n "] {
+            let mut h = Harness::builder().with_size(egui::vec2(600.0, 400.0)).build_ui_state(|ui, notes: &mut &str| show(ui, notes), notes);
+            h.run_steps(2);
+            assert!(h.query_by_label(crate::i18n::t("No notes were published with this release.")).is_some(), "{notes:?}");
+            assert!(h.query_by_label(crate::i18n::t("Full changelog")).is_none(), "{notes:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_list_folds_but_the_changelog_and_first_changes_stay_in_view() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let mut notes = String::from("## What's Changed\n");
+        notes.push_str("* Change 1 by @someone in https://github.com/a/b/pull/1\n");
+        for n in 2..=8 {
+            notes.push_str(&format!("* Change {n}\n"));
+        }
+        notes.push_str("\n**Full Changelog**: https://github.com/a/b/compare/v1...v2\n");
+        // The heading is drawn in the launcher's display font family.
+        let mut h = Harness::builder().with_size(egui::vec2(600.0, 600.0)).build_ui_state(
+            |ui, state: &mut (String, bool)| {
+                if !state.1 {
+                    crate::theme::install_fonts(ui.ctx(), None);
+                    state.1 = true;
+                    return; // set_fonts applies from the next frame
+                }
+                show(ui, &state.0);
+            },
+            (notes, false),
+        );
+        h.run_steps(3);
+        // The author's handle is noise; the pull request link stays as its number.
+        assert!(h.query_by_label("Change 1").is_some());
+        assert!(h.query_by_label("Change 1 by @someone").is_none());
+        assert!(h.query_by_label("#1").is_some());
+        for n in 2..=6 {
+            assert!(h.query_by_label(&format!("Change {n}")).is_some(), "Change {n} shown");
+        }
+        for n in 7..=8 {
+            assert!(h.query_by_label(&format!("Change {n}")).is_none(), "Change {n} folded");
+        }
+        assert!(h.query_by_label(crate::i18n::t("Full changelog")).is_some(), "changelog never folds away");
+        let more = crate::i18n::fmt(crate::i18n::t("Show {n} more changes"), &[("n", "2")]);
+        h.get_by_label(&more).click();
+        h.run_steps(2);
+        for n in 7..=8 {
+            assert!(h.query_by_label(&format!("Change {n}")).is_some(), "Change {n} after expanding");
+        }
+    }
+
+    #[test]
+    fn a_short_list_is_shown_whole_and_unsafe_links_are_not_offered() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let mut notes = String::new();
+        for n in 1..=6 {
+            notes.push_str(&format!("* Change {n}\n"));
+        }
+        notes.push_str("* Sneaky in https://user@evil.example/pull/9\n");
+        notes.push_str("**Full Changelog**: http://github.com/a/b/compare/v1...v2\n");
+        // Seven bullets in all: under the fold, so every line is shown.
+        let mut h = Harness::builder().with_size(egui::vec2(600.0, 600.0)).build_ui_state(|ui, notes: &mut String| show(ui, notes), notes);
+        h.run_steps(2);
+        assert!(h.query_by_label("Sneaky").is_some());
+        assert!(h.query_by_label("#9").is_none(), "a link with credentials is not offered");
+        assert!(h.query_by_label(crate::i18n::t("Full changelog")).is_none(), "an http changelog is not offered");
+    }
 }
