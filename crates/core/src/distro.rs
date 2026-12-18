@@ -25,7 +25,9 @@ pub fn parse_os_release(text: &str) -> OsRelease {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else { continue };
-        let value = unquote(value.trim()).to_ascii_lowercase();
+        // Trim inside the quotes too, so `ID=" fedora "` reads like the
+        // `ID_LIKE=" fedora "` that `split_whitespace` already tolerates.
+        let value = unquote(value.trim()).trim().to_ascii_lowercase();
         match key.trim() {
             "ID" => out.id = value,
             "ID_LIKE" => out.id_like = value.split_whitespace().map(str::to_string).collect(),
@@ -185,6 +187,12 @@ ID_LIKE=debian
         for id in ["opensuseevil", "opensuse2", "opensuse_"] {
             assert_eq!(native_package(&OsRelease { id: id.into(), id_like: vec![] }), None, "{id}");
         }
+        // Spaces inside the quotes are editor noise, not part of the id.
+        assert_eq!(native("ID=\" fedora \"\n"), Some(PackageKind::Rpm));
+        assert_eq!(native("ID=' ubuntu '\n"), Some(PackageKind::Deb));
+        assert_eq!(parse_os_release("ID=\" \"\nID_LIKE=\" arch \"\n"), OsRelease { id: String::new(), id_like: vec!["arch".into()] });
+        // But a space inside the name itself is still not a family.
+        assert_eq!(native("ID=\"fedora linux\"\n"), None);
         // An empty ID still lets ID_LIKE decide.
         assert_eq!(native("ID=\nID_LIKE=debian\n"), Some(PackageKind::Deb));
         assert_eq!(native("ID=\"\"\nID_LIKE=\"arch\"\n"), Some(PackageKind::ArchPkg));
