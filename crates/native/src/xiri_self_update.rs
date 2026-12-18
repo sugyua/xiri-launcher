@@ -28,6 +28,11 @@ fn asset_name(tag: &str) -> Option<String> {
         || label.len() < 5
         || !label.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
         || !label.as_bytes()[0].is_ascii_digit()
+        // Empty dot/hyphen segments ("1.2.", "1.2.3-beta..2") are not a version label.
+        || label.ends_with(['.', '-'])
+        || label.contains("..")
+        || label.contains("-.")
+        || label.contains(".-")
     {
         return None;
     }
@@ -73,6 +78,9 @@ fn sha_file(path: &Path) -> Result<String, String> {
 
 #[cfg(any(windows, test))]
 fn checksum_for(body: &str, asset: &str) -> Result<String, String> {
+    // A SHA256SUMS.txt saved by a Windows editor may carry a BOM; it must not hide
+    // the first line (which may be the ZIP's).
+    let body = body.strip_prefix('\u{feff}').unwrap_or(body);
     let mut found: Option<String> = None;
     for (sum, name) in release::parse_sha256sums(body) {
         if name != asset {
@@ -306,7 +314,25 @@ mod tests {
         assert_eq!(asset_name("v1.2.3").as_deref(), Some("xiri-launcher-1.2.3-windows-x64-portable.zip"));
         // No leading v, too short/long, a letter first, or characters that could turn the
         // label into a path or a different file name.
-        for tag in ["0.1.0", "V1.2.3", "v1.0", "v", "", "vbeta.2", "v1.2.3/x", "v1.2.3\\x", "v1.2.3+x", "v1.2.3 ", "v1.2.3\u{0}"] {
+        for tag in [
+            "0.1.0",
+            "V1.2.3",
+            "v1.0",
+            "v",
+            "",
+            "vbeta.2",
+            "v1.2.3/x",
+            "v1.2.3\\x",
+            "v1.2.3+x",
+            "v1.2.3 ",
+            "v1.2.3\u{0}",
+            // Empty segments are not a plain version label either.
+            "v1.2.",
+            "v1.2.3-",
+            "v1.2.3-beta..2",
+            "v1.2.3-.2",
+            "v1.2.3.-2",
+        ] {
             assert!(asset_name(tag).is_none(), "{tag:?}");
         }
         let longest = format!("v{}", "1".repeat(65));
@@ -352,6 +378,19 @@ mod tests {
         assert!(checksum_for(&format!("{a}  other.zip\n"), ZIP).is_err());
         assert!(checksum_for(&format!("xyz  {ZIP}\n"), ZIP).is_err());
         assert!(checksum_for("", ZIP).is_err());
+        // A BOM from a Windows editor, CRLF endings and an uppercase digest still pin
+        // the ZIP when it is the first line.
+        let body = format!("\u{feff}{}  {ZIP}\r\n", a.to_uppercase());
+        assert_eq!(checksum_for(&body, ZIP).as_deref(), Ok(a.as_str()));
+    }
+
+    #[test]
+    fn self_update_is_unavailable_outside_the_portable_install() {
+        // The test binary is not the portable xiri-launcher.exe (and off Windows the
+        // path does not exist at all): never offer or schedule an update from here.
+        assert!(!available());
+        let release = release_with("v0.1.0-beta.2", vec![(ZIP, 100), ("SHA256SUMS.txt", 100)]);
+        assert!(schedule(&release, Path::new("."), |_| {}).is_err());
     }
 
     #[test]
