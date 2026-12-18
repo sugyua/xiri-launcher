@@ -51,6 +51,8 @@ pub fn reduced() -> bool {
 mod portal {
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    use super::{PortalSetting, portal_wants_reduced};
+
     use zbus::blocking::{Connection, Proxy};
     use zbus::zvariant::{OwnedValue, Value};
 
@@ -68,21 +70,24 @@ mod portal {
         Ok(())
     }
 
-    /// Any one of the settings desktops keep this in asking for fewer animations is enough: the
-    /// portal's own `reduced-motion`, GNOME's `enable-animations` (which desktops built on GTK
-    /// share), and KDE's animation speed, where 0 is "instant".
     fn reduced(settings: &Proxy<'_>) -> bool {
         let read = |namespace: &str, key: &str| {
             // `ReadOne` is the newer call; older portals only have `Read`.
             ["ReadOne", "Read"].iter().find_map(|method| settings.call::<_, _, OwnedValue>(*method, &(namespace, key)).ok())
         };
-        read("org.freedesktop.appearance", "reduced-motion").is_some_and(|v| matches!(plain(&v), Value::U32(1)))
-            || read("org.gnome.desktop.interface", "enable-animations").is_some_and(|v| matches!(plain(&v), Value::Bool(false)))
-            || read("org.kde.kdeglobals.KDE", "AnimationDurationFactor").is_some_and(|v| match plain(&v) {
-                Value::Str(factor) => factor.trim().parse::<f64>().is_ok_and(|f| f == 0.0),
-                Value::F64(factor) => *factor == 0.0,
-                _ => false,
+        fn setting(value: &Option<OwnedValue>) -> Option<PortalSetting<'_>> {
+            value.as_ref().map(|value| match plain(value) {
+                Value::U32(n) => PortalSetting::U32(*n),
+                Value::Bool(b) => PortalSetting::Bool(*b),
+                Value::Str(s) => PortalSetting::Str(s.as_str()),
+                Value::F64(f) => PortalSetting::F64(*f),
+                _ => PortalSetting::Other,
             })
+        }
+        let reduced_motion = read("org.freedesktop.appearance", "reduced-motion");
+        let enable_animations = read("org.gnome.desktop.interface", "enable-animations");
+        let kde_factor = read("org.kde.kdeglobals.KDE", "AnimationDurationFactor");
+        portal_wants_reduced(setting(&reduced_motion), setting(&enable_animations), setting(&kde_factor))
     }
 
     /// The value inside the variants the portal wraps it in (`Read` wraps it twice).
@@ -92,6 +97,38 @@ mod portal {
             other => other,
         }
     }
+}
+
+/// One animation setting as the portal reported it, unwrapped from the variants it arrives in.
+/// Kept apart from the D-Bus types so the decision below can be tested on any platform: the
+/// test suite runs on Windows, where there is no portal.
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
+#[derive(Clone, Copy)]
+enum PortalSetting<'a> {
+    U32(u32),
+    Bool(bool),
+    Str(&'a str),
+    F64(f64),
+    Other,
+}
+
+/// Any one of the settings desktops keep this in asking for fewer animations is enough: the
+/// portal's own `reduced-motion`, GNOME's `enable-animations` (which desktops built on GTK
+/// share), and KDE's animation speed, where 0 is "instant". A setting that is missing, or that
+/// arrives in a shape its desktop never sends, says nothing and leaves animations on.
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
+fn portal_wants_reduced(
+    reduced_motion: Option<PortalSetting<'_>>,
+    enable_animations: Option<PortalSetting<'_>>,
+    kde_factor: Option<PortalSetting<'_>>,
+) -> bool {
+    matches!(reduced_motion, Some(PortalSetting::U32(1)))
+        || matches!(enable_animations, Some(PortalSetting::Bool(false)))
+        || match kde_factor {
+            Some(PortalSetting::Str(factor)) => factor.trim().parse::<f64>().is_ok_and(|f| f == 0.0),
+            Some(PortalSetting::F64(factor)) => factor == 0.0,
+            _ => false,
+        }
 }
 
 #[cfg(test)]
@@ -129,5 +166,57 @@ mod tests {
         // Bytes past the usual eight change nothing, whatever they hold.
         assert!(!animations_off(&[0x9E, 0x1E, 0x07, 0x80, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00]));
         assert!(animations_off(&[0x90, 0x12, 0x03, 0x80, 0x10, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]));
+    }
+
+    #[test]
+    fn portal_reduced_motion_is_exactly_one() {
+        assert!(portal_wants_reduced(Some(PortalSetting::U32(1)), None, None));
+        // 0 is "no preference"; anything else, or another shape entirely, says nothing.
+        for setting in [PortalSetting::U32(0), PortalSetting::U32(2), PortalSetting::Bool(true), PortalSetting::Str("1"), PortalSetting::Other] {
+            assert!(!portal_wants_reduced(Some(setting), None, None));
+        }
+        assert!(!portal_wants_reduced(None, None, None));
+    }
+
+    #[test]
+    fn gnome_animations_switched_off_asks_for_less() {
+        assert!(portal_wants_reduced(None, Some(PortalSetting::Bool(false)), None));
+        for setting in [PortalSetting::Bool(true), PortalSetting::U32(0), PortalSetting::Str("false"), PortalSetting::Other] {
+            assert!(!portal_wants_reduced(None, Some(setting), None));
+        }
+    }
+
+    #[test]
+    fn kde_animation_speed_of_zero_is_instant() {
+        for setting in
+            [PortalSetting::Str("0"), PortalSetting::Str(" 0.0 "), PortalSetting::Str("-0"), PortalSetting::F64(0.0), PortalSetting::F64(-0.0)]
+        {
+            assert!(portal_wants_reduced(None, None, Some(setting)));
+        }
+        // A speed above zero, text that is not a number, and shapes KDE never sends say nothing.
+        for setting in [
+            PortalSetting::Str("1"),
+            PortalSetting::Str("0,5"),
+            PortalSetting::Str(""),
+            PortalSetting::Str("instant"),
+            PortalSetting::Str("NaN"),
+            PortalSetting::F64(0.5),
+            PortalSetting::F64(f64::NAN),
+            PortalSetting::U32(0),
+            PortalSetting::Bool(false),
+            PortalSetting::Other,
+        ] {
+            assert!(!portal_wants_reduced(None, None, Some(setting)));
+        }
+    }
+
+    #[test]
+    fn any_one_desktop_asking_is_enough() {
+        // The other desktops' settings being absent, on, or unreadable does not veto the one
+        // that asks.
+        assert!(portal_wants_reduced(Some(PortalSetting::U32(1)), Some(PortalSetting::Bool(true)), Some(PortalSetting::Str("1"))));
+        assert!(portal_wants_reduced(Some(PortalSetting::Other), Some(PortalSetting::Bool(false)), None));
+        assert!(portal_wants_reduced(None, Some(PortalSetting::Other), Some(PortalSetting::F64(0.0))));
+        assert!(!portal_wants_reduced(Some(PortalSetting::U32(0)), Some(PortalSetting::Bool(true)), Some(PortalSetting::Str("1"))));
     }
 }
