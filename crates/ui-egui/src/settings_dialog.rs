@@ -375,7 +375,18 @@ mod tests {
     }
 
     fn harness(manage_apps: bool, platform: Option<Platform>, dynamic: bool, settings: Settings, host: FakeHost) -> Harness<'static, State> {
-        Harness::builder().with_size(vec2(1200.0, 1000.0)).build_ui_state(
+        harness_sized(manage_apps, platform, dynamic, settings, host, vec2(1200.0, 1000.0))
+    }
+
+    fn harness_sized(
+        manage_apps: bool,
+        platform: Option<Platform>,
+        dynamic: bool,
+        settings: Settings,
+        host: FakeHost,
+        size: egui::Vec2,
+    ) -> Harness<'static, State> {
+        Harness::builder().with_size(size).build_ui_state(
             move |ui, state: &mut State| {
                 if state.0.is_none() {
                     let backend = FakeBackend { manage_apps, platform, dynamic };
@@ -582,5 +593,100 @@ mod tests {
         let label = narrow.get_by_label("A much longer label that will not fit").rect();
         let control = narrow.get_by_label("Control").rect();
         assert!(control.top() >= label.bottom(), "too narrow: the control drops under the label");
+    }
+
+    #[test]
+    fn kind_choices_can_be_changed_and_changed_back() {
+        // Windows offers exactly the installer and the portable ZIP, and either pick sticks.
+        let mut h = harness(true, WIN, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        click_combo(&h, "Installer (.msi)");
+        h.run_steps(2);
+        h.get_by_label("Portable (.zip)").click();
+        h.run_steps(2);
+        assert_eq!(launcher(&mut h).settings.preferred_kinds, vec![PackageKind::PortableZip]);
+        click_combo(&h, "Portable (.zip)");
+        h.run_steps(2);
+        h.get_by_label("Installer (.msi)").click();
+        h.run_steps(2);
+        assert_eq!(launcher(&mut h).settings.preferred_kinds, vec![PackageKind::Msi]);
+        h.get_by_label_contains("Updates always use the format an app was installed with.");
+
+        // Linux offers the system package plus every bundle kind except the tarball, which is
+        // only on offer inside the Flatpak sandbox; picking the system package clears the choice.
+        let mut h = harness(true, LINUX, false, settings(), FakeHost::default());
+        h.run_steps(3);
+        click_combo(&h, "System package (recommended)");
+        h.run_steps(2);
+        for kind in ["Debian package (.deb)", "RPM package (.rpm)", "Arch package (.pkg.tar.zst)", "Flatpak bundle", "AppImage"] {
+            h.get_by_label(kind);
+        }
+        assert!(h.query_by_label("Tarball (.tar.gz)").is_none(), "no tarball outside the Flatpak sandbox");
+        h.get_by_label("AppImage").click();
+        h.run_steps(2);
+        assert_eq!(launcher(&mut h).settings.preferred_kinds, vec![PackageKind::AppImage]);
+        click_combo(&h, "AppImage");
+        h.run_steps(2);
+        h.get_by_label("System package (recommended)").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).settings.preferred_kinds.is_empty(), "the system package is no preference at all");
+    }
+
+    #[test]
+    fn the_dynamic_panel_shows_without_managed_apps_and_background_needs_them() {
+        // The dynamic catalog explains itself even on a build that manages nothing, and it
+        // never normalises a preferred kind it does not offer.
+        let mut h = harness(false, WIN, true, settings(), FakeHost::default());
+        h.run_steps(3);
+        h.get_by_label("Installing on Windows");
+        h.get_by_label_contains("verified portable ZIP packages");
+        assert!(h.query_by_label("Default install folder").is_none());
+        assert!(h.query_by_label("Quit Xiri Launcher").is_none());
+        assert!(h.query_by_label("Automatically download and install updates").is_none());
+        assert!(h.query_by_label("Include pre-releases (betas and release candidates)").is_none());
+        assert!(launcher(&mut h).settings.preferred_kinds.is_empty());
+        h.get_by_label("Done").click();
+        h.run_steps(1);
+        assert!(h.state().2);
+
+        // A capable host is not enough on its own: without managed apps there is no
+        // background panel, and with them each row follows its own capability.
+        let host = FakeHost { tray: true, desktops: true, login: Some(false), ..FakeHost::default() };
+        let mut h = harness(false, MAC, false, settings(), host);
+        h.run_steps(3);
+        assert!(h.query_by_label("Running in the background").is_none());
+
+        let host = FakeHost { tray: true, ..FakeHost::default() };
+        let mut h = harness(true, MAC, false, settings(), host);
+        h.run_steps(3);
+        h.get_by_label("Keep running in the tray when the window is closed");
+        assert!(h.query_by_label("Show the window on the current desktop").is_none());
+        assert!(h.query_by_label("Start Xiri Launcher when I log in").is_none());
+
+        let host = FakeHost { login: Some(true), ..FakeHost::default() };
+        let mut h = harness(true, MAC, false, settings(), host);
+        h.run_steps(3);
+        h.get_by_label("Start Xiri Launcher when I log in");
+        assert!(h.query_by_label("Keep running in the tray when the window is closed").is_none());
+        assert!(h.query_by_label("Show the window on the current desktop").is_none());
+    }
+
+    #[test]
+    fn a_narrow_window_stacks_the_actions_and_uses_one_column() {
+        let mut h = harness_sized(true, WIN, false, settings(), FakeHost::default(), vec2(360.0, 1000.0));
+        h.run_steps(3);
+        let language = h.get_by_label("Language").rect();
+        let folder = h.get_by_label("Default install folder").rect();
+        assert!(folder.left() < language.right() && folder.top() > language.top(), "one column: the right-hand panels follow the left-hand ones");
+        let quit = h.get_by_label("Quit Xiri Launcher").rect();
+        let done = h.get_by_label("Done").rect();
+        assert!(done.top() >= quit.bottom(), "too narrow for both actions: Done drops under Quit");
+        h.get_by_label("Quit Xiri Launcher").click();
+        h.run_steps(2);
+        assert_eq!(h.state().1.quits, 1);
+        assert!(!h.state().2);
+        h.get_by_label("Done").click();
+        h.run_steps(1);
+        assert!(h.state().2, "Done still closes from the stacked footer");
     }
 }
