@@ -531,4 +531,139 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().0, "");
     }
+    #[test]
+    fn uninstall_wording_follows_the_install_source() {
+        use xiri_launcher_core::{InstallSource, Installed};
+
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = harness(sent.clone());
+        h.run_steps(2);
+        let id = launcher(&mut h).entries[0].app.id.clone();
+        // Each source promises only what its removal really does; the rest get the plain wording.
+        let cases: [(Option<InstallSource>, &str); 9] = [
+            (Some(InstallSource::MacApp), "moved to the Trash"),
+            (Some(InstallSource::Msi), "Windows will remove it like any installed program"),
+            (Some(InstallSource::Deb), "package manager will remove it, and may ask for your password"),
+            (Some(InstallSource::Rpm), "package manager will remove it, and may ask for your password"),
+            (Some(InstallSource::Pacman), "package manager will remove it, and may ask for your password"),
+            (Some(InstallSource::Launcher), "The app will be removed. Your documents and settings stay."),
+            (Some(InstallSource::Flatpak), "The app will be removed. Your documents and settings stay."),
+            (Some(InstallSource::AppImage), "The app will be removed. Your documents and settings stay."),
+            (None, "The app will be removed. Your documents and settings stay."),
+        ];
+        for (source, wording) in cases {
+            launcher(&mut h).entries[0].installed = source.map(|source| Installed { version: None, source, location: String::new(), package: None });
+            launcher(&mut h).dialog = Some(Dialog::ConfirmUninstall(id.clone()));
+            h.run_steps(2);
+            h.get_by_label_contains(wording);
+            h.get_by_label("Cancel").click();
+            h.run_steps(2);
+            assert!(launcher(&mut h).dialog.is_none());
+        }
+        assert!(sent.borrow().is_empty(), "reading the wording and cancelling sends nothing");
+    }
+
+    #[test]
+    fn launcher_update_offers_restart_only_with_self_update_and_later_sends_nothing() {
+        use xiri_launcher_core::Release;
+
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = harness(sent.clone());
+        h.run_steps(2);
+        let release = Release { tag: "v9.9.9".into(), html_url: "https://example.com/v9.9.9".into(), ..Release::default() };
+
+        // Without self-update the prompt can only offer the download.
+        launcher(&mut h).dialog = Some(Dialog::LauncherUpdate(release.clone()));
+        h.run_steps(2);
+        h.get_by_label_contains("Xiri Launcher v9.9.9 is available.");
+        h.get_by_label_contains("Download it to replace this version?");
+        h.get_by_label("Download");
+        h.get_by_label("What's new");
+        assert!(h.query_by_label("Update and restart").is_none());
+        h.get_by_label("Later").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_none());
+        assert!(sent.borrow().is_empty(), "Later sends nothing");
+
+        // With self-update, confirming asks the backend to update and restart.
+        launcher(&mut h).caps.self_update = true;
+        launcher(&mut h).dialog = Some(Dialog::LauncherUpdate(release));
+        h.run_steps(2);
+        h.get_by_label_contains("relaunch with the updated version?");
+        assert!(h.query_by_label("Download").is_none());
+        h.get_by_label("Update and restart").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_none());
+        assert_eq!(*sent.borrow(), vec![Command::UpdateLauncher]);
+    }
+
+    #[test]
+    fn notes_dialog_closes_without_a_release_and_says_when_notes_were_not_fetched() {
+        use xiri_launcher_core::Release;
+        use xiri_launcher_core::protocol::LatestRelease;
+
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = harness(sent.clone());
+        h.run_steps(2);
+        let (id, name) = {
+            let e = &launcher(&mut h).entries[0];
+            (e.app.id.clone(), e.app.name.clone())
+        };
+
+        // No release known yet: the dialog closes itself instead of showing an empty card.
+        launcher(&mut h).dialog = Some(Dialog::Notes(id.clone()));
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_none());
+
+        let release = Release { tag: "v1.2.3".into(), html_url: "https://example.com/v1.2.3".into(), ..Release::default() };
+        launcher(&mut h).entries[0].latest = Some(LatestRelease::Found(release.clone()));
+        launcher(&mut h).dialog = Some(Dialog::Notes(id.clone()));
+        h.run_steps(2);
+        h.get_by_label_contains(&format!("{name} v1.2.3"));
+        h.get_by_label_contains("These notes weren't fetched");
+        h.get_by_label("Open on GitHub");
+        h.get_by_label("Close").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_none());
+
+        // Fetched notes replace the placeholder, and the release date joins the header.
+        let release = Release { notes: "Shiny new things".into(), published_at: Some(0), ..release };
+        launcher(&mut h).entries[0].latest = Some(LatestRelease::Found(release));
+        launcher(&mut h).dialog = Some(Dialog::Notes(id));
+        h.run_steps(2);
+        h.get_by_label_contains("Shiny new things");
+        h.get_by_label_contains("Released");
+        assert!(h.query_by_label_contains("weren't fetched").is_none());
+        assert!(sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn install_dialog_warns_about_appimage_only_on_linux_and_cancel_keeps_the_folder() {
+        use xiri_launcher_core::{Arch, Platform};
+
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut h = harness(sent.clone());
+        h.run_steps(2);
+        let id = launcher(&mut h).entries[0].app.id.clone();
+        launcher(&mut h).settings.install_locations.per_app.insert(id.clone(), "/kept".into());
+
+        launcher(&mut h).platform = Some(Platform { os: Os::Linux, arch: Arch::X64 });
+        launcher(&mut h).dialog = Some(Dialog::Install { app: id.clone(), folder: "/other".into() });
+        h.run_steps(2);
+        h.get_by_label_contains("Custom folders use AppImage on Linux.");
+        h.get_by_label("Cancel").click();
+        h.run_steps(2);
+        assert!(launcher(&mut h).dialog.is_none());
+        assert_eq!(
+            launcher(&mut h).settings.install_locations.per_app.get(&id).map(String::as_str),
+            Some("/kept"),
+            "cancelling keeps the saved folder"
+        );
+        assert!(sent.borrow().is_empty());
+
+        launcher(&mut h).platform = Some(Platform { os: Os::Windows, arch: Arch::X64 });
+        launcher(&mut h).dialog = Some(Dialog::Install { app: id, folder: String::new() });
+        h.run_steps(2);
+        assert!(h.query_by_label_contains("AppImage on Linux").is_none(), "the warning is Linux-only");
+    }
 }
