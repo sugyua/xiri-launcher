@@ -260,6 +260,29 @@ mod tests {
     }
 
     #[test]
+    fn one_slot_per_repo_and_a_failed_save_keeps_the_memory_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        // A garbage file from an earlier run is replaced by the next save.
+        std::fs::write(dir.path().join("releases.json"), b"{not json").unwrap();
+        let s = source(&dir);
+        s.store("sugyua/destinia", entry(Some(release("v1.0.0")), false));
+        // The cache holds one entry per repo: storing the prerelease answer
+        // evicts the stable one instead of keeping both.
+        s.store("sugyua/destinia", entry(Some(release("v2.0.0-rc.1")), true));
+        assert_eq!(s.cached("sugyua/destinia", false), None);
+        assert_eq!(s.cached("sugyua/destinia", true), Some(LatestRelease::Found(release("v2.0.0-rc.1"))));
+        s.save();
+        assert_eq!(source(&dir).cached("sugyua/destinia", true), Some(LatestRelease::Found(release("v2.0.0-rc.1"))));
+        // A cache path that cannot be written (a folder sits there) starts
+        // empty, and saving over it fails quietly: the in-memory answer stays.
+        let blocked = GitHubSource::new(Http::new().unwrap(), dir.path().to_path_buf());
+        assert_eq!(blocked.cached("sugyua/destinia", false), None);
+        blocked.store("sugyua/destinia", entry(Some(release("v1.0.0")), false));
+        blocked.save();
+        assert_eq!(blocked.cached("sugyua/destinia", false), Some(LatestRelease::Found(release("v1.0.0"))));
+    }
+
+    #[test]
     fn rate_limit_window_only_counts_while_it_is_in_the_future() {
         let dir = tempfile::tempdir().unwrap();
         let s = source(&dir);
