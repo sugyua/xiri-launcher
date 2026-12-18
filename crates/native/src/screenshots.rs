@@ -171,4 +171,64 @@ mod tests {
         assert!(seen[0].1.is_err() && seen[2].1.is_err() && seen[3].1.is_err());
         assert_eq!(seen[1].1.as_ref().unwrap(), &jpeg());
     }
+    #[test]
+    fn a_saved_copy_at_the_size_limit_is_kept_and_a_stub_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = dir.path().join("pic.jpg");
+        std::fs::write(&saved, Vec::<u8>::new()).unwrap();
+        assert_eq!(saved_copy(&saved), None, "empty");
+        std::fs::write(&saved, [0xFF, 0xD8]).unwrap();
+        assert_eq!(saved_copy(&saved), None, "half a JPEG header");
+        std::fs::write(&saved, [0xFF, 0xD8, 0xFF]).unwrap();
+        assert_eq!(saved_copy(&saved), Some(vec![0xFF, 0xD8, 0xFF]), "the header alone still reads as a picture");
+        let mut biggest = vec![0xFF; MAX_SCREENSHOT_BYTES];
+        biggest[1] = 0xD8;
+        std::fs::write(&saved, &biggest).unwrap();
+        assert_eq!(saved_copy(&saved), Some(biggest), "exactly the limit is not over it");
+        // A folder where the picture would be is damage, not a picture.
+        let folder = dir.path().join("folder.jpg");
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(saved_copy(&folder), None);
+    }
+
+    #[test]
+    fn every_saved_picture_is_served_without_network() {
+        let paths = Paths::under(tempfile::tempdir().unwrap().path());
+        let page = AppDetails::by_id("photocraft").unwrap();
+        for (index, shot) in page.shots.iter().enumerate() {
+            let mut bytes = jpeg();
+            bytes.push(index as u8);
+            write_atomic(&paths.screenshot(page.id, shot.key), &bytes).unwrap();
+        }
+        let mut seen = Vec::new();
+        fetch_all(None, &paths, page, |key, result| seen.push((key, result)));
+        assert_eq!(seen.len(), page.shots.len());
+        for (index, (key, result)) in seen.iter().enumerate() {
+            assert_eq!(*key, page.shots[index].key, "lead first, in order");
+            let mut expected = jpeg();
+            expected.push(index as u8);
+            assert_eq!(result.as_ref().unwrap(), &expected, "each picture is its own saved copy");
+        }
+    }
+
+    #[test]
+    fn an_oversized_or_truncated_download_is_the_networks_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = dir.path().join("pic.jpg");
+        let http = Http::new().unwrap();
+        // Bigger than any published picture: refused whole, and classed with the network so the
+        // pictures after it fail at once instead of each downloading the same oversized answer.
+        let mut huge = vec![0xFF; MAX_SCREENSHOT_BYTES + 1];
+        huge[1] = 0xD8;
+        let (url, _) = serve(huge, vec![Reply::Full]);
+        match download(&http, &url, &saved) {
+            Err(Failure::Network(why)) => assert!(why.contains("more than"), "{why}"),
+            other => panic!("expected a network failure, got {other:?}"),
+        }
+        assert!(!saved.exists(), "nothing oversized is kept");
+        // The server hangs up mid-picture: also the network, never a kept half-picture.
+        let (url, _) = serve(jpeg(), vec![Reply::DropAfter(100)]);
+        assert!(matches!(download(&http, &url, &saved), Err(Failure::Network(_))));
+        assert!(!saved.exists());
+    }
 }
