@@ -86,11 +86,11 @@ impl LauncherUi {
 
 #[cfg(test)]
 mod tests {
-    use egui_kittest::kittest::Queryable;
     use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
     use xiri_launcher_core::protocol::{Backend, Capabilities, Command, Event, LatestRelease};
     use xiri_launcher_core::xiri::{AppInfo, Category, EntryKind, PackageEntry, WindowsPackage, XiriManifest};
-    use xiri_launcher_core::{version, Platform, Release};
+    use xiri_launcher_core::{Platform, Release, version};
 
     use crate::app::LauncherUi;
     use crate::i18n::t;
@@ -195,9 +195,10 @@ mod tests {
         assert!(h.query_by_label(t("Downloads")).is_some());
         // No Windows package in the manifest, and the release lookup has not answered
         // yet: that is "checking", not "no release".
-        assert!(h
-            .query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
-            .is_some());
+        assert!(
+            h.query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
+                .is_some()
+        );
         assert!(h.query_by_label(t("Checking…")).is_some());
         assert!(h.query_by_label(t("No release published yet")).is_none());
 
@@ -221,9 +222,10 @@ mod tests {
         assert!(h.query_by_label(&format!("{} 1.2.3", t("Version"))).is_some());
         assert!(h.query_by_label("Notas únicas desta release").is_some());
         assert!(h.query_by_label(t("No release published yet")).is_none());
-        assert!(h
-            .query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
-            .is_none());
+        assert!(
+            h.query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
+                .is_none()
+        );
         assert_eq!(h.state().0.detail.as_deref(), Some("destinia"));
     }
 
@@ -251,9 +253,10 @@ mod tests {
         assert!(h.query_by_label("Destinia Teste").is_some());
         assert!(h.query_by_label(t("Program")).is_none());
         assert!(h.query_by_label(t("Game")).is_none());
-        assert!(h
-            .query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
-            .is_some());
+        assert!(
+            h.query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
+                .is_some()
+        );
     }
 
     #[test]
