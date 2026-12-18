@@ -125,6 +125,17 @@ mod tests {
         out.into_inner()
     }
 
+    fn jpeg_bytes() -> Vec<u8> {
+        let picture = image::RgbImage::from_pixel(2, 2, image::Rgb([200, 30, 30]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        assert!(picture.write_to(&mut out, image::ImageFormat::Jpeg).is_ok());
+        out.into_inner()
+    }
+
+    fn stored(ctx: &egui::Context, id: &str, in_colour: bool) -> Option<egui::TextureHandle> {
+        ctx.data(|data| data.get_temp::<egui::TextureHandle>(egui::Id::new(("xiri-icon", id, in_colour))))
+    }
+
     #[test]
     fn grey_pixels_have_no_colour_and_keep_their_alpha() {
         let mut px = [255, 0, 0, 200, 0, 128, 255, 17, 10, 10, 10, 255];
@@ -200,5 +211,74 @@ mod tests {
         // An app with no registered icon still gets the bundled fallback, grey included.
         assert!(app_image(&ctx, "sem-icone", true).is_some());
         assert!(app_image(&ctx, "sem-icone", false).is_some());
+    }
+
+    #[test]
+    fn register_icon_accepts_the_exact_limits_and_rejects_jpeg_and_truncated_png() {
+        let ctx = egui::Context::default();
+        // 1024 on either side is the limit itself, not past it.
+        assert_eq!(register_icon(&ctx, "largo-max", &png_bytes(1024, 1)), Ok(()));
+        assert_eq!(register_icon(&ctx, "alto-max", &png_bytes(1, 1024)), Ok(()));
+        // Exactly 512 KiB is allowed too: the cap refuses only what is over it.
+        let mut padded = png_bytes(2, 2);
+        padded.resize(512 * 1024, 0);
+        assert_eq!(register_icon(&ctx, "tamanho-max", &padded), Ok(()));
+        // A real JPEG is still not a PNG, however valid the picture is.
+        assert_eq!(register_icon(&ctx, "jpeg", &jpeg_bytes()), Err("Ícone deve ser PNG".to_string()));
+        assert!(stored(&ctx, "jpeg", true).is_none() && stored(&ctx, "jpeg", false).is_none());
+        // A PNG cut after its header names its size but cannot be decoded:
+        // refused, and nothing half-registered is left behind to serve.
+        let truncated = &png_bytes(8, 8)[..40];
+        assert!(register_icon(&ctx, "cortado", truncated).is_err());
+        assert!(stored(&ctx, "cortado", true).is_none() && stored(&ctx, "cortado", false).is_none());
+    }
+
+    #[test]
+    fn a_failed_registration_keeps_the_previous_icon_and_reregistering_replaces_it() {
+        let ctx = egui::Context::default();
+        assert_eq!(register_icon(&ctx, "meu-app", &png_bytes(2, 2)), Ok(()));
+        let colour = stored(&ctx, "meu-app", true).expect("colour icon stored");
+        assert_eq!(colour.size(), [2, 2]);
+        // The grey copy is its own texture of the same picture, desaturated.
+        let grey = stored(&ctx, "meu-app", false).expect("grey icon stored");
+        assert_eq!(grey.size(), [2, 2]);
+        assert_ne!(grey.id(), colour.id());
+        // A refused update (wrong format, then oversized) leaves the working icon in place.
+        assert!(register_icon(&ctx, "meu-app", &jpeg_bytes()).is_err());
+        assert!(register_icon(&ctx, "meu-app", &vec![0_u8; 512 * 1024 + 1]).is_err());
+        assert_eq!(stored(&ctx, "meu-app", true).expect("still stored").id(), colour.id());
+        // Registering again replaces both copies, size included.
+        assert_eq!(register_icon(&ctx, "meu-app", &png_bytes(3, 1)), Ok(()));
+        let replaced = stored(&ctx, "meu-app", true).expect("replaced icon stored");
+        assert_ne!(replaced.id(), colour.id());
+        assert_eq!(replaced.size(), [3, 1]);
+        assert_eq!(stored(&ctx, "meu-app", false).expect("grey replaced").size(), [3, 1]);
+    }
+
+    #[test]
+    fn the_grey_fallback_is_cached_per_app_and_every_social_logo_is_distinct() {
+        let ctx = egui::Context::default();
+        let grey_of = |id: &str| {
+            assert!(app_image(&ctx, id, false).is_some(), "{id}");
+            ctx.data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new(("grey-app-icon", id)))).expect("grey fallback cached").id()
+        };
+        // Made once per app, then served from the cache; Destinia's own picture
+        // greys to a different texture than the shared mark.
+        assert_eq!(grey_of("sem-icone"), grey_of("sem-icone"));
+        assert_ne!(grey_of("sem-icone"), grey_of("destinia"));
+        assert_ne!(grey_of("sem-icone"), grey_of("outro-app"));
+        // No two services share a logo file by mistake.
+        let logos: Vec<Vec<u8>> = ["X", "YouTube", "TikTok", "Instagram", "GitHub", "Discord", "Website", "LinkedIn"]
+            .iter()
+            .map(|service| bytes_of(social(service)))
+            .collect();
+        for (i, logo) in logos.iter().enumerate() {
+            assert!(!logo.is_empty());
+            assert!(!logos[..i].contains(logo), "logo {i} duplicates an earlier one");
+        }
+        // Lookalike ids are not Destinia.
+        let fallback = bytes_of(app("outro-app"));
+        assert_eq!(bytes_of(app("destinia ")), fallback);
+        assert_eq!(bytes_of(app("destinia2")), fallback);
     }
 }
