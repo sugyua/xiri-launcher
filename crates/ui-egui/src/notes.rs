@@ -239,8 +239,19 @@ mod tests {
             notes.push_str(&format!("* Change {n}\n"));
         }
         notes.push_str("\n**Full Changelog**: https://github.com/a/b/compare/v1...v2\n");
-        let mut h = Harness::builder().with_size(egui::vec2(600.0, 600.0)).build_ui_state(|ui, notes: &mut String| show(ui, notes), notes);
-        h.run_steps(2);
+        // The heading is drawn in the launcher's display font family.
+        let mut h = Harness::builder().with_size(egui::vec2(600.0, 600.0)).build_ui_state(
+            |ui, state: &mut (String, bool)| {
+                if !state.1 {
+                    crate::theme::install_fonts(ui.ctx(), None);
+                    state.1 = true;
+                    return; // set_fonts applies from the next frame
+                }
+                show(ui, &state.0);
+            },
+            (notes, false),
+        );
+        h.run_steps(3);
         // The author's handle is noise; the pull request link stays as its number.
         assert!(h.query_by_label("Change 1").is_some());
         assert!(h.query_by_label("Change 1 by @someone").is_none());
