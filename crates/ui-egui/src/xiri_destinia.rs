@@ -33,7 +33,9 @@ impl LauncherUi {
             return;
         }
         let info = self.destinia_release.clone();
-        let folder = self.settings.destinia_folder.clone();
+        // A blank folder (hand-edited settings, a picker returning "") is no folder:
+        // it must not offer the destructive overlay against an empty destination.
+        let folder = self.settings.destinia_folder.clone().filter(|dir| !dir.trim().is_empty());
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 // APK resource reused byte-for-byte; no generated or redrawn artwork.
@@ -59,7 +61,7 @@ impl LauncherUi {
                     None => { ui.small("Selecione a pasta que contém VERSION, game, host e host_zoom"); }
                 }
                 if widgets::button(ui, "Escolher pasta", Kind::Secondary, 0.0).clicked()
-                    && let Some(dir) = host.pick_folder(self.settings.destinia_folder.as_deref())
+                    && let Some(dir) = host.pick_folder(folder.as_deref()).filter(|dir| !dir.trim().is_empty())
                 {
                     self.settings.destinia_folder = Some(dir);
                 }
@@ -304,6 +306,96 @@ mod tests {
         h.run_steps(2);
         assert!(h.query_by_label("Operação em andamento…").is_some());
         assert!(h.query_by_label("Baixar e instalar atualização").is_none());
+        assert!(sent(&h).is_empty());
+    }
+
+    #[test]
+    fn a_blank_folder_never_offers_installing_and_a_blank_pick_keeps_the_old_one() {
+        // Cancelling the picker, or a picker handing back blank text, keeps the saved folder;
+        // the picker starts from that folder, not from scratch.
+        let mut h = harness(true, None);
+        h.state_mut().ui.destinia_release = Some(Ok(destinia_release()));
+        h.state_mut().ui.settings.destinia_folder = Some("D:/Jogos/Destinia".into());
+        h.run_steps(3);
+        h.get_by_label("Escolher pasta").click();
+        h.run_steps(2);
+        assert_eq!(h.state().host.picked_from, vec![Some("D:/Jogos/Destinia".to_string())]);
+        assert_eq!(h.state().ui.settings.destinia_folder.as_deref(), Some("D:/Jogos/Destinia"));
+
+        for blank in ["", "   "] {
+            h.state_mut().host.pick = Some(blank.into());
+            h.get_by_label("Escolher pasta").click();
+            h.run_steps(2);
+            assert_eq!(h.state().ui.settings.destinia_folder.as_deref(), Some("D:/Jogos/Destinia"), "{blank:?}");
+        }
+
+        // A blank folder already persisted reads as no folder at all: the prompt to pick
+        // one returns and installing is not offered against an empty destination.
+        h.state_mut().ui.settings.destinia_folder = Some("  ".into());
+        h.run_steps(2);
+        assert!(h.query_by_label("Selecione a pasta que contém VERSION, game, host e host_zoom").is_some());
+        assert!(h.query_by_label("Baixar e instalar atualização").is_none());
+        assert!(sent(&h).is_empty());
+    }
+
+    #[test]
+    fn confirming_without_a_release_or_a_folder_sends_nothing() {
+        // The answer can change under an open confirmation (a re-check fails, the folder is
+        // cleared): approving then closes the dialog without sending or marking busy.
+        let mut h = harness(true, None);
+        h.state_mut().ui.destinia_release = Some(Ok(destinia_release()));
+        h.state_mut().ui.settings.destinia_folder = Some("D:/Jogos/Destinia".into());
+        h.run_steps(3);
+        h.get_by_label("Baixar e instalar atualização").click();
+        h.run_steps(2);
+        assert!(h.state().ui.destinia_confirm);
+
+        h.state_mut().ui.destinia_release = None;
+        h.state_mut().ui.settings.destinia_folder = None;
+        h.run_steps(2);
+        assert!(h.query_by_label("Versão a instalar: v0.17.4-beta").is_none());
+        assert!(h.query_by_label("Destino: D:/Jogos/Destinia").is_none());
+        h.get_by_label("Confirmar instalação").click();
+        h.run_steps(2);
+        assert!(!h.state().ui.destinia_confirm);
+        assert!(!h.state().ui.destinia_busy);
+        assert!(sent(&h).is_empty());
+
+        // Same with a failed re-check instead of no answer, folder restored.
+        h.state_mut().ui.destinia_release = Some(Err("erro único de consulta".into()));
+        h.state_mut().ui.settings.destinia_folder = Some("D:/Jogos/Destinia".into());
+        h.state_mut().ui.destinia_confirm = true;
+        h.run_steps(2);
+        h.get_by_label("Confirmar instalação").click();
+        h.run_steps(2);
+        assert!(!h.state().ui.destinia_confirm);
+        assert!(!h.state().ui.destinia_busy);
+        assert!(sent(&h).is_empty());
+    }
+
+    #[test]
+    fn every_launcher_job_phase_replaces_the_update_button() {
+        let mut h = harness(true, None);
+        h.state_mut().ui.launcher_update = Some(Release { tag: "v9.9.9".into(), version: version::parse("v9.9.9"), ..Release::default() });
+        for (phase, label) in [
+            (JobPhase::Downloading { done: 5, total: 10 }, "Atualização em andamento: Downloading { done: 5, total: 10 }"),
+            (JobPhase::Reconnecting { done: 5, total: 10 }, "Atualização em andamento: Reconnecting { done: 5, total: 10 }"),
+            (JobPhase::Waiting, "Atualização em andamento: Waiting"),
+            (JobPhase::Installing, "Atualização em andamento: Installing"),
+            (JobPhase::Removing, "Atualização em andamento: Removing"),
+        ] {
+            h.state_mut().ui.launcher_job = Some(phase);
+            h.run_steps(2);
+            assert!(h.query_by_label(label).is_some(), "{label}");
+            assert!(h.query_by_label("Atualizar Xiri Launcher").is_none(), "{label}");
+            assert!(h.query_by_label("Verificar atualização do Xiri").is_none(), "{label}");
+        }
+        assert!(sent(&h).is_empty());
+
+        // The job ending brings the button back, still without sending anything by itself.
+        h.state_mut().ui.launcher_job = None;
+        h.run_steps(2);
+        assert!(h.query_by_label("Atualizar Xiri Launcher").is_some());
         assert!(sent(&h).is_empty());
     }
 }
