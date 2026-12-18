@@ -552,8 +552,7 @@ mod tests {
             (None, "The app will be removed. Your documents and settings stay."),
         ];
         for (source, wording) in cases {
-            launcher(&mut h).entries[0].installed =
-                source.map(|source| Installed { version: None, source, location: String::new(), package: None });
+            launcher(&mut h).entries[0].installed = source.map(|source| Installed { version: None, source, location: String::new(), package: None });
             launcher(&mut h).dialog = Some(Dialog::ConfirmUninstall(id.clone()));
             h.run_steps(2);
             h.get_by_label_contains(wording);
@@ -655,7 +654,11 @@ mod tests {
         h.get_by_label("Cancel").click();
         h.run_steps(2);
         assert!(launcher(&mut h).dialog.is_none());
-        assert_eq!(launcher(&mut h).settings.install_locations.per_app.get(&id).map(String::as_str), Some("/kept"), "cancelling keeps the saved folder");
+        assert_eq!(
+            launcher(&mut h).settings.install_locations.per_app.get(&id).map(String::as_str),
+            Some("/kept"),
+            "cancelling keeps the saved folder"
+        );
         assert!(sent.borrow().is_empty());
 
         launcher(&mut h).platform = Some(Platform { os: Os::Windows, arch: Arch::X64 });
