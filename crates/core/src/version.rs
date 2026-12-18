@@ -229,4 +229,40 @@ mod tests {
         assert!(is_update(&v("0.3.0"), &v("0.3.0-rc.2")));
         assert!(is_update(&v("0.3.0-rc.2"), &v("0.3.0-rc.1")));
     }
+
+    #[test]
+    fn parse_length_limit_and_debian_two_part_spellings() {
+        // The 64-char cap counts what follows the tag prefix: exactly 64 reads, 65 does not.
+        let at_cap = format!("1.2.3+{}", "a".repeat(58));
+        assert_eq!(at_cap.len(), 64);
+        assert_eq!(v(&at_cap).to_string(), at_cap);
+        assert_eq!(v(&format!("v{at_cap}")).to_string(), at_cap);
+        assert_eq!(parse(&format!("1.2.3+{}", "a".repeat(59))), None);
+        // The Debian `~` spelling also works on a two-part core, with or without a revision.
+        assert_eq!(v("0.5~rc.1").to_string(), "0.5.0-rc.1");
+        assert_eq!(v("0.5~rc.1-3").to_string(), "0.5.0-rc.1");
+        for bad in ["vv1.2.3", "+1.2.3", "1.2.3-01", "0.5-01", "1.2~", "0.5~"] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn package_versions_tolerate_malformed_epoch_and_revision() {
+        let p = |s: &str| parse_package(s).map(|v| v.to_string());
+        // A non-numeric or empty epoch is not an epoch; the version in the text still reads.
+        assert_eq!(p("a:1.2.3").as_deref(), Some("1.2.3"));
+        assert_eq!(p(":1.2.3").as_deref(), Some("1.2.3"));
+        assert_eq!(p("999:1.2.3").as_deref(), Some("1.2.3"));
+        // Revision dropping needs a dotted upstream, and also covers a two-part upstream.
+        assert_eq!(p("1.2-3").as_deref(), Some("1.2.0"));
+        assert_eq!(p("1-2"), None);
+        assert_eq!(p("v1.2.3-1").as_deref(), Some("1.2.3"));
+        // A trailing dash or a Fedora-style revision after a `~` pre-release still reads.
+        assert_eq!(p("0.5.0-").as_deref(), Some("0.5.0"));
+        assert_eq!(p("0.5.0~rc.1-2.fc40").as_deref(), Some("0.5.0-rc.1"));
+        // In free text, a broken or overflowing X.Y.Z run is skipped for the next whole one.
+        assert_eq!(p("broken 1.2.x then 3.4.5").as_deref(), Some("3.4.5"));
+        assert_eq!(p("huge 1.99999999999999999999999.3 then 4.5.6").as_deref(), Some("4.5.6"));
+        assert_eq!(p("glued a1.2.3").as_deref(), Some("1.2.3"));
+    }
 }
