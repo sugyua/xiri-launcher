@@ -2,6 +2,7 @@
 use crate::app::LauncherUi;
 use crate::theme::{self, Tokens};
 use crate::widgets::{self, Kind};
+use xiri_launcher_core::protocol::LatestRelease;
 
 impl LauncherUi {
     pub(crate) fn xiri_details_drawer(&mut self, ctx: &egui::Context) {
@@ -30,7 +31,7 @@ impl LauncherUi {
                     });
                     ui.add_space(18.0);
                     ui.label(egui::RichText::new(&entry.app.tagline).size(16.0).color(t.ink));
-                    if let Some(error) = &entry.app.manifest_error {
+                    if let Some(error) = entry.app.manifest_error.as_deref().filter(|e| !e.trim().is_empty()) {
                         ui.colored_label(t.accent, error);
                     }
                     if let Some(m) = &entry.app.manifest {
@@ -47,16 +48,32 @@ impl LauncherUi {
                     if entry.app.manifest.as_ref().and_then(|m| m.windows.as_ref()).is_none() {
                         ui.label(tl!("Automatic installation is not configured. See the repository for requirements or associate a local program."));
                     }
-                    if let Some(release) = entry.release() {
-                        ui.separator();
-                        widgets::hud(ui, &format!("{} {}", tl!("Version"), release.version_label()), t.muted);
-                        if let Some(at) = release.published_at {
-                            ui.label(crate::views::date_text(at));
+                    // Pending and failed lookups are not "no release": saying so would
+                    // blame the repository for our network or our timing.
+                    match &entry.latest {
+                        Some(LatestRelease::Found(release)) => {
+                            ui.separator();
+                            widgets::hud(ui, &format!("{} {}", tl!("Version"), release.version_label()), t.muted);
+                            if let Some(at) = release.published_at {
+                                ui.label(crate::views::date_text(at));
+                            }
+                            if !release.notes.trim().is_empty() {
+                                ui.add_space(12.0);
+                                ui.label(&release.notes);
+                            }
                         }
-                        ui.add_space(12.0);
-                        ui.label(&release.notes);
-                    } else {
-                        ui.label(tl!("No release published yet"));
+                        Some(LatestRelease::Failed(why)) if !why.trim().is_empty() => {
+                            ui.colored_label(t.accent, why);
+                        }
+                        Some(LatestRelease::Failed(_)) => {
+                            ui.label(tl!("Not available here"));
+                        }
+                        Some(LatestRelease::None) => {
+                            ui.label(tl!("No release published yet"));
+                        }
+                        None => {
+                            ui.label(tl!("Checking…"));
+                        }
                     }
                 });
             });
@@ -176,12 +193,15 @@ mod tests {
         assert!(h.query_by_label(t("Game")).is_some());
         assert!(h.query_by_label(t("GitHub")).is_some());
         assert!(h.query_by_label(t("Downloads")).is_some());
-        // No Windows package in the manifest and no release yet: both say so plainly.
+        // No Windows package in the manifest, and the release lookup has not answered
+        // yet: that is "checking", not "no release".
         assert!(
             h.query_by_label(t("Automatic installation is not configured. See the repository for requirements or associate a local program."))
                 .is_some()
         );
-        assert!(h.query_by_label(t("No release published yet")).is_some());
+        // Both the disabled action button and the release line say it.
+        assert!(h.get_all_by_label(t("Checking…")).count() >= 2);
+        assert!(h.query_by_label(t("No release published yet")).is_none());
 
         h.get_by_label(t("Close")).click();
         h.run_steps(2);
@@ -260,5 +280,49 @@ mod tests {
         h.run_steps(3);
         assert!(h.state().0.detail.is_none());
         assert!(h.query_by_label("Notas datadas").is_none());
+    }
+
+    #[test]
+    fn a_failed_or_empty_lookup_is_not_reported_as_no_release() {
+        // The lookup failed: show why, not "no release published yet".
+        let mut h = harness(false);
+        h.state_mut().0.entries[0].latest = Some(LatestRelease::Failed("rede caiu única".into()));
+        h.state_mut().0.detail = Some("destinia".into());
+        h.run_steps(3);
+        assert!(h.query_by_label("rede caiu única").is_some());
+        assert!(h.query_by_label(t("No release published yet")).is_none());
+        assert!(h.query_by_label(t("Checking…")).is_none());
+
+        // A failure without a reason still must not claim there is no release.
+        let mut h = harness(false);
+        h.state_mut().0.entries[0].latest = Some(LatestRelease::Failed("  ".into()));
+        h.state_mut().0.detail = Some("destinia".into());
+        h.run_steps(3);
+        assert!(h.query_by_label(t("Not available here")).is_some());
+        assert!(h.query_by_label(t("No release published yet")).is_none());
+
+        // Only an answered empty lookup says there is no release.
+        let mut h = harness(false);
+        h.state_mut().0.entries[0].latest = Some(LatestRelease::None);
+        h.state_mut().0.detail = Some("destinia".into());
+        h.run_steps(3);
+        assert!(h.query_by_label(t("No release published yet")).is_some());
+        assert!(h.query_by_label(t("Checking…")).is_none());
+    }
+
+    #[test]
+    fn blank_error_and_notes_draw_nothing_and_an_unparsed_tag_is_the_label() {
+        let mut blank = app(true);
+        blank.manifest_error = Some("   ".into());
+        let mut h = harness_app(blank);
+        h.state_mut().0.entries[0].latest =
+            Some(LatestRelease::Found(Release { tag: "beta-unica".into(), version: None, notes: "  \n ".into(), ..Release::default() }));
+        h.state_mut().0.detail = Some("destinia".into());
+        h.run_steps(3);
+        // No parsed version: the tag itself labels the release, and blank error/notes
+        // leave no stray lines behind.
+        assert!(h.query_by_label(&format!("{} beta-unica", t("Version"))).is_some());
+        assert!(h.query_by_label("erro único do manifesto").is_none());
+        assert_eq!(h.state().0.detail.as_deref(), Some("destinia"));
     }
 }
