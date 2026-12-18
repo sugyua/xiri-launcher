@@ -192,7 +192,7 @@ mod tests {
         unsmooth_wheel(&ctx, &mut raw);
         let steps = point_steps(&raw.events);
         assert_eq!(steps.len(), 76);
-        let total: Vec2 = steps.iter().map(|(delta, _)| *delta).sum();
+        let total: Vec2 = steps.iter().fold(Vec2::ZERO, |total, (delta, _)| total + *delta);
         assert!(close(total, vec2(0.0, -300.5)), "{total:?}");
         assert!(steps.iter().all(|(delta, _)| delta.y > -4.0 && delta.y < 0.0));
     }
@@ -223,7 +223,7 @@ mod tests {
         let steps = point_steps(&raw.events);
         assert_eq!(steps.len(), line_steps + 2);
         assert!(steps[..line_steps].iter().all(|(_, modifiers)| *modifiers == Modifiers::SHIFT));
-        let line_total: Vec2 = steps[..line_steps].iter().map(|(delta, _)| *delta).sum();
+        let line_total: Vec2 = steps[..line_steps].iter().fold(Vec2::ZERO, |total, (delta, _)| total + *delta);
         assert!(close(line_total, vec2(0.0, -line)), "{line_total:?}");
         assert_eq!(steps[line_steps..], [(vec2(4.0, 0.0), Modifiers::ALT), (vec2(4.0, 0.0), Modifiers::ALT)]);
     }
