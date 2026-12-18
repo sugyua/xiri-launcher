@@ -9,6 +9,24 @@ use zbus::zvariant::{OwnedValue, Value};
 
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const COLOR_SCHEME: &str = "color-scheme";
+const INITIAL_RETRY: Duration = Duration::from_secs(5);
+const MAX_RETRY: Duration = Duration::from_secs(300);
+
+/// The wait before reconnecting to the portal doubles after each failure,
+/// capped at five minutes where there is no portal at all.
+fn next_retry(retry: Duration) -> Duration {
+    (retry * 2).min(MAX_RETRY)
+}
+
+/// Stores a scheme and reports whether it changed, so the UI is only
+/// woken for a real switch and not for every repeated signal.
+fn record_scheme(state: &AtomicU8, scheme: u8) -> bool {
+    state.swap(scheme, Ordering::Relaxed) != scheme
+}
+
+fn is_color_scheme_change(namespace: &str, key: &str) -> bool {
+    namespace == APPEARANCE && key == COLOR_SCHEME
+}
 
 #[derive(Default)]
 pub struct Monitor(Arc<AtomicU8>);
@@ -20,22 +38,22 @@ impl Monitor {
         if let Err(e) = std::thread::Builder::new().name("system-theme".into()).spawn(move || {
             let publish = |scheme| {
                 if let Some(state) = state.upgrade()
-                    && state.swap(scheme, Ordering::Relaxed) != scheme
+                    && record_scheme(&state, scheme)
                 {
                     log::debug!("desktop appearance: {:?}", theme(scheme));
                     wake();
                 }
             };
             // Retry after the portal goes away, backing off to every 5 minutes where there's none.
-            let mut retry = Duration::from_secs(5);
+            let mut retry = INITIAL_RETRY;
             while state.strong_count() > 0 {
                 match watch(&publish) {
-                    Ok(()) => retry = Duration::from_secs(5),
+                    Ok(()) => retry = INITIAL_RETRY,
                     Err(e) => log::debug!("desktop appearance portal: {e}"),
                 }
                 publish(0);
                 std::thread::sleep(retry);
-                retry = (retry * 2).min(Duration::from_secs(300));
+                retry = next_retry(retry);
             }
         }) {
             log::warn!("couldn't monitor the system theme: {e}");
@@ -80,7 +98,7 @@ fn watch(publish: &impl Fn(u8)) -> zbus::Result<()> {
     publish(scheme(initial));
     for message in changes {
         let (namespace, key, value): (String, String, OwnedValue) = message.body().deserialize()?;
-        if namespace == APPEARANCE && key == COLOR_SCHEME {
+        if is_color_scheme_change(&namespace, &key) {
             publish(scheme(value));
         }
     }
@@ -177,5 +195,56 @@ mod tests {
         assert_eq!(double_wrapped.try_to_owned().map(scheme).ok(), Some(0));
         let wrapped_bool = Value::Value(Box::new(Value::Bool(true)));
         assert_eq!(wrapped_bool.try_to_owned().map(scheme).ok(), Some(0));
+    }
+
+    #[test]
+    fn retry_backoff_doubles_until_the_five_minute_cap() {
+        let mut retry = INITIAL_RETRY;
+        let mut waits = vec![retry.as_secs()];
+        for _ in 0..7 {
+            retry = next_retry(retry);
+            waits.push(retry.as_secs());
+        }
+        assert_eq!(waits, [5, 10, 20, 40, 80, 160, 300, 300]);
+        // The cap is exact, not an overshoot that later settles.
+        assert_eq!(next_retry(Duration::from_secs(150)), MAX_RETRY);
+        assert_eq!(next_retry(MAX_RETRY), MAX_RETRY);
+    }
+
+    #[test]
+    fn recording_a_scheme_reports_only_actual_changes() {
+        // The wake-up hangs off this: a repeated signal must not repaint,
+        // but the portal going away (back to 0) is a change worth waking for.
+        let state = AtomicU8::new(0);
+        assert!(!record_scheme(&state, 0));
+        assert!(record_scheme(&state, 1));
+        assert!(!record_scheme(&state, 1));
+        assert!(record_scheme(&state, 2));
+        assert!(record_scheme(&state, 0));
+        assert!(!record_scheme(&state, 0));
+        assert_eq!(state.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn only_the_appearance_color_scheme_signal_counts() {
+        assert!(is_color_scheme_change(APPEARANCE, COLOR_SCHEME));
+        for (namespace, key) in [
+            (APPEARANCE, "accent-color"),
+            ("org.freedesktop.appearance2", COLOR_SCHEME),
+            ("Org.Freedesktop.Appearance", COLOR_SCHEME),
+            (APPEARANCE, "Color-Scheme"),
+            ("", COLOR_SCHEME),
+            (APPEARANCE, ""),
+        ] {
+            assert!(!is_color_scheme_change(namespace, key), "{namespace} {key}");
+        }
+    }
+
+    #[test]
+    fn scheme_rejects_string_float_and_wider_integer_lookalikes() {
+        assert_eq!(scheme(OwnedValue::from("1".to_string())), 0);
+        assert_eq!(scheme(OwnedValue::from(1.0_f64)), 0);
+        assert_eq!(scheme(OwnedValue::from(1_u64)), 0);
+        assert_eq!(scheme(OwnedValue::from(2_u16)), 0);
     }
 }
