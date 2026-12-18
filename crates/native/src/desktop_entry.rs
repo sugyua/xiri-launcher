@@ -291,6 +291,7 @@ mod tests {
             repo: "sugyua/novo",
             former_ids: &[],
             former_names: &[],
+            app_id: None,
         };
         let text = render(&odd, Path::new("/x/novo.AppImage"), true).unwrap();
         assert!(text.contains("Name=Novo\\nExec=/evil\n"), "{text}");
