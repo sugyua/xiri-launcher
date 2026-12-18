@@ -66,7 +66,7 @@ fn offset_from_west_minutes(west: f64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{civil_at, offset_from_west_minutes};
+    use super::{civil, civil_at, offset_from_west_minutes};
 
     #[test]
     fn a_date_follows_the_zone_it_is_read_in() {
@@ -114,5 +114,51 @@ mod tests {
         assert_eq!(offset_from_west_minutes(24.0 * 60.0 + 1.0), 0);
         assert_eq!(offset_from_west_minutes(f64::NAN), 0);
         assert_eq!(offset_from_west_minutes(f64::INFINITY), 0);
+    }
+
+    #[test]
+    fn midnight_exactly_belongs_to_the_new_day() {
+        // Nepal is UTC+5:45: 2026-10-07 18:15 UTC is exactly midnight on the 8th there,
+        // and one second earlier is still the 7th.
+        assert_eq!(civil_at(1_791_396_899, 5 * 3600 + 45 * 60), (2026, 10, 7));
+        assert_eq!(civil_at(1_791_396_900, 5 * 3600 + 45 * 60), (2026, 10, 8));
+        // São Paulo is UTC-3: 2026-10-08 03:00 UTC is exactly midnight on the 8th,
+        // and one second earlier is still the 7th.
+        assert_eq!(civil_at(1_791_428_399, -3 * 3600), (2026, 10, 7));
+        assert_eq!(civil_at(1_791_428_400, -3 * 3600), (2026, 10, 8));
+        // A 30-day month and a non-leap February end where the calendar says:
+        // 2026-04-30 23:30 UTC at UTC+1 is 1 May; 2027-02-28 23:30 UTC at UTC+1 is 1 March.
+        assert_eq!(civil_at(1_777_591_800, 3600), (2026, 5, 1));
+        assert_eq!(civil_at(1_803_857_400, 3600), (2027, 3, 1));
+    }
+
+    #[test]
+    fn the_browsers_offset_rounds_halves_away_from_zero_and_checks_before_rounding() {
+        // Exactly half a minute rounds away from zero, in both directions.
+        assert_eq!(offset_from_west_minutes(59.5), -3600);
+        assert_eq!(offset_from_west_minutes(-59.5), 3600);
+        // Just under half a minute stays with the minute below; under half a minute
+        // from UTC is UTC.
+        assert_eq!(offset_from_west_minutes(59.49), -59 * 60);
+        assert_eq!(offset_from_west_minutes(0.49), 0);
+        assert_eq!(offset_from_west_minutes(-0.49), 0);
+        // Nepal's UTC+5:45 is -345 minutes west.
+        assert_eq!(offset_from_west_minutes(-345.0), 5 * 3600 + 45 * 60);
+        // The day limit is checked on the report itself, before rounding: 1439.6 is
+        // accepted and rounds up to a full day, while 1440.4 is refused as nonsense
+        // even though it would round back to the limit.
+        assert_eq!(offset_from_west_minutes(1439.6), -24 * 3600);
+        assert_eq!(offset_from_west_minutes(-1439.6), 24 * 3600);
+        assert_eq!(offset_from_west_minutes(1440.4), 0);
+        assert_eq!(offset_from_west_minutes(-1440.4), 0);
+        assert_eq!(offset_from_west_minutes(f64::NEG_INFINITY), 0);
+    }
+
+    #[test]
+    fn civil_falls_back_to_utc_at_the_extremes_it_cannot_place() {
+        // No system zone or browser can place i64::MIN/MAX, so the offset lookup gives
+        // up (0) and the date is the UTC one — never a panic, whatever the zone is.
+        assert_eq!(civil(i64::MAX), civil_at(i64::MAX, 0));
+        assert_eq!(civil(i64::MIN), civil_at(i64::MIN, 0));
     }
 }
