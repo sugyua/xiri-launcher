@@ -48,7 +48,7 @@ fn percent_decode(text: &str) -> String {
 /// Only a desktop that names no CPU at all reads as x64, as most Windows and Mac agents do.
 pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     let ua = user_agent.to_lowercase();
-    if ["iphone", "ipad", "ipod", "android", "windows phone"].iter().any(|mobile| ua.contains(mobile)) {
+    if ["iphone", "ipad", "ipod", "android", "windows phone", "windows ce", "windows mobile"].iter().any(|mobile| ua.contains(mobile)) {
         return None;
     }
     let os = if ua.contains("windows") {
@@ -66,7 +66,14 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         Arch::Arm64
     } else if ua.contains("riscv64") {
         Arch::Riscv64
-    } else if ua.contains("i686") || ua.contains("i386") {
+    } else if ua.contains("x86_64") || ua.contains("amd64") || ua.contains("wow64") {
+        // Named 64-bit x86, spelled the ways agents spell it. WOW64 is a 32-bit browser on
+        // 64-bit Windows, so the machine still runs the x64 download. This comes before the
+        // bare "x86" below, which "x86_64" contains.
+        Arch::X64
+    } else if ["i686", "i586", "i486", "i386", "ia32", "x86"].iter().any(|cpu| ua.contains(cpu)) {
+        // A bare "x86" (no "_64", claimed above) and its older spellings name a 32-bit CPU:
+        // offering the x64 default would offer a download that cannot run.
         Arch::X86
     } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loongarch", "ia64"].iter().any(|cpu| ua.contains(cpu)) {
         // A named CPU with no download: no platform, not the x64 default below. "arm" alone
@@ -142,6 +149,13 @@ mod tests {
             ("Mozilla/5.0 (X11; Linux armv8l; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::Arm64 }),
             ("Mozilla/5.0 (X11; Linux i386; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X86 }),
             ("Mozilla/5.0 (X11; FreeBSD arm64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::FreeBsd, arch: Arch::Arm64 }),
+            // 64-bit x86 under its other spellings; WOW64 is a 32-bit browser on 64-bit Windows.
+            ("Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X64 }),
+            ("Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
+            // A bare "x86" and its older spellings name a 32-bit CPU, not the x64 default.
+            ("Mozilla/5.0 (Windows NT 10.0; x86) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X86 }),
+            ("Mozilla/5.0 (X11; Linux i586; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X86 }),
+            ("Mozilla/5.0 (X11; Linux ia32; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X86 }),
         ];
         for (ua, platform) in cases {
             assert_eq!(platform_from_user_agent(ua), Some(platform), "{ua}");
@@ -155,6 +169,9 @@ mod tests {
             "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15",
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows Phone 10.0; Android 4.2.1; Lumia 950) AppleWebKit/537.36",
+            // Windows CE / Mobile name "Windows" but run no desktop download, even on x86.
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows CE 6.0; x86)",
+            "Mozilla/5.0 (Windows Mobile 10.0; ARM64) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
