@@ -72,6 +72,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "opera mini",
         "opera mobi",
         "iemobile",
+        // Consoles and TVs whose browsers name a desktop OS they cannot run downloads for:
+        // an Xbox claims Windows NT/Win64, and HbbTV/smart-TV browsers claim Linux.
+        "xbox",
+        "hbbtv",
+        "smart-tv",
+        "smarttv",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -210,6 +216,12 @@ mod tests {
             "Mozilla/5.0 (Mobile; LYF/F90M/LYF-F90M-000-14-132-060817; rv:48.0) Gecko/48.0 Firefox/48.0 KAIOS/2.5",
             "Mozilla/5.0 (SymbianOS/9.4; Series60/5.0 Nokia5800d-1; Profile/MIDP-2.1) AppleWebKit/525",
             "Opera/9.80 (Windows Mobile; Opera Mini/5.1.21594/27.1407; U; en) Presto/2.8.119 Version/11.10",
+            // An Xbox names Windows NT/Win64 and a TV browser names Linux; neither runs a
+            // desktop download, so neither gets a platform.
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox One) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36",
+            "HbbTV/1.6.1 ( ; ; Linux; ) AppleWebKit/537.36",
+            "Mozilla/5.0 (SMART-TV; Linux; en-US) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
