@@ -137,7 +137,10 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // A bare "x86" (no "_64", claimed above) and its older spellings name a 32-bit CPU:
         // offering the x64 default would offer a download that cannot run.
         Arch::X86
-    } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loong", "ia64"].iter().any(|cpu| ua.contains(cpu)) {
+    } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loong", "ia64", "alpha", "hppa", "m68k", "sh4", "e2k"]
+        .iter()
+        .any(|cpu| ua.contains(cpu))
+    {
         // A named CPU with no download: no platform, not the x64 default below. "arm" alone
         // lands here because the 64-bit spellings were claimed above; what is left is 32-bit.
         return None;
@@ -298,6 +301,14 @@ mod tests {
             "Mozilla/5.0 (X11; Linux loongarch64; rv:128.0) Gecko/20100101 Firefox/128.0",
             // The short LoongArch spelling names the same CPU with no download, not x64.
             "Mozilla/5.0 (X11; Linux loong64; rv:128.0) Gecko/20100101 Firefox/128.0",
+            // Older and niche CPUs name themselves the same way and have no download either:
+            // DEC Alpha, PA-RISC (hppa), Motorola 68k, SuperH (sh4) and Elbrus (e2k) must
+            // not fall through to the x64 default a CPU-less desktop gets.
+            "Mozilla/5.0 (X11; Linux alpha; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux hppa64; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux m68k; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux sh4; rv:128.0) Gecko/20100101 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux e2k; rv:128.0) Gecko/20100101 Firefox/128.0",
             // A phone naming a desktop system and a 32-bit CPU is still a phone.
             "Mozilla/5.0 (iPod touch; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15",
         ] {
