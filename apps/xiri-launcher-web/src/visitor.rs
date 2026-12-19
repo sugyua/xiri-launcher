@@ -122,6 +122,13 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "philipstv",
         "roku",
         "chromecast",
+        // LG spells webOS with a zero in some television agents ("Web0S"), so the
+        // "webos" above misses them; HarmonyOS and Sailfish phones and the NetFront
+        // embedded browser name Linux too, and none of them runs a desktop download.
+        "web0s",
+        "harmonyos",
+        "sailfish",
+        "netfront",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -308,6 +315,13 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) PhilipsTV/1.0",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Roku/1.0",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Chromecast/1.0",
+            // The zero spelling of webOS, HarmonyOS and Sailfish phones and the
+            // NetFront embedded browser name Linux (often x86_64) as well; none of
+            // them runs a desktop download.
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Web0S/1.0",
+            "Mozilla/5.0 (Linux; HarmonyOS 4.0; ALN-AL00) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Mozilla/5.0 (Linux; U; Jolla; Sailfish; Mobile; rv:78.0) Gecko/78.0 Firefox/78.0 SailfishBrowser/1.0",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) NetFront/4.1 Safari/537.36",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
