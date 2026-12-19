@@ -129,6 +129,13 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "harmonyos",
         "sailfish",
         "netfront",
+        // An Apple Watch claims "like Mac OS X" naming no CPU, so it would read as a Mac
+        // x64 desktop; Fuchsia (Nest Hub), postmarketOS phones and the Espial television
+        // browser name Linux too, and none of them runs a desktop download.
+        "apple watch",
+        "fuchsia",
+        "postmarketos",
+        "espial",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -322,6 +329,12 @@ mod tests {
             "Mozilla/5.0 (Linux; HarmonyOS 4.0; ALN-AL00) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Mozilla/5.0 (Linux; U; Jolla; Sailfish; Mobile; rv:78.0) Gecko/78.0 Firefox/78.0 SailfishBrowser/1.0",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) NetFront/4.1 Safari/537.36",
+            // An Apple Watch names Mac OS X and Fuchsia, postmarketOS and the Espial
+            // television browser name Linux; none of them runs a desktop download.
+            "Mozilla/5.0 (Apple Watch; CPU watchOS 10_4 like Mac OS X) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Fuchsia/1.0",
+            "Mozilla/5.0 (Linux; postmarketOS; aarch64; rv:128.0) Gecko/128.0 Firefox/128.0",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Espial/1.0 Safari/537.36",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
