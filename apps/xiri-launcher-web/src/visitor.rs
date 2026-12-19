@@ -78,6 +78,14 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "hbbtv",
         "smart-tv",
         "smarttv",
+        // An Apple TV claims "like Mac OS X" and e-readers and older TVs claim Linux, naming
+        // no CPU at all, so without these they would read as a Mac or Linux x64 desktop.
+        "appletv",
+        "apple tv",
+        "kindle",
+        "kobo",
+        "viera",
+        "netcast",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -222,6 +230,13 @@ mod tests {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36",
             "HbbTV/1.6.1 ( ; ; Linux; ) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; en-US) AppleWebKit/537.36",
+            // An Apple TV names Mac OS X and e-readers/older TVs name Linux, none with a CPU:
+            // the x64 desktop default would offer a download none of them can run.
+            "Mozilla/5.0 (AppleTV; U; CPU OS 8_4_1 like Mac OS X; en-us) AppleWebKit/600.1.4",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/528.5+ (KHTML, like Gecko) Version/4.0 Kindle/3.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/533.4+ (KHTML, like Gecko) Kobo Touch",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) VIERA/1.0",
+            "Mozilla/5.0 (compatible; NetCast; U) AppleWebKit/537.36 (KHTML, like Gecko) Linux",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
