@@ -86,6 +86,13 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "kobo",
         "viera",
         "netcast",
+        // A car, a VR headset and CE-HTML/NetTV televisions name a desktop system too: a
+        // Tesla and the Quest's OculusBrowser claim Linux x86_64, and those TVs claim
+        // Linux or Windows, but none of them can run a desktop download.
+        "tesla",
+        "oculusbrowser",
+        "ce-html",
+        "nettv",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -237,6 +244,12 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/533.4+ (KHTML, like Gecko) Kobo Touch",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) VIERA/1.0",
             "Mozilla/5.0 (compatible; NetCast; U) AppleWebKit/537.36 (KHTML, like Gecko) Linux",
+            // A Tesla and a Quest headset name Linux x86_64 and CE-HTML/NetTV televisions
+            // name Linux or Windows; none of them runs a desktop download either.
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Tesla/2024.2.3",
+            "Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/32.0.0.0 Safari/537.36",
+            "Opera/9.80 (Linux; U; CE-HTML/1.0 NETTV/3.0.1; en) Presto/2.12.362 Version/12.11",
+            "Mozilla/5.0 (Windows NT 6.0; U; CE-HTML/1.0; en) AppleWebKit/534.20 (KHTML, like Gecko) NetTV/2.0.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
