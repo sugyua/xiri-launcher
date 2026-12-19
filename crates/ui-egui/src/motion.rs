@@ -40,11 +40,18 @@ pub(crate) fn unsmooth_wheel(ctx: &egui::Context, raw: &mut RawInput) {
             events.push(event);
             continue;
         };
-        let points = match unit {
-            MouseWheelUnit::Point => *delta,
-            MouseWheelUnit::Line => line * *delta,
-            MouseWheelUnit::Page => page * *delta,
+        let scale = match unit {
+            MouseWheelUnit::Point => 1.0,
+            MouseWheelUnit::Line => line,
+            MouseWheelUnit::Page => page,
         };
+        // A line or page size that is not a positive number is nonsense: left as it
+        // came, rather than rewriting the wheel to scroll the other way.
+        if !(scale.is_finite() && scale > 0.0) {
+            events.push(event);
+            continue;
+        }
+        let points = scale * *delta;
         let steps = ((points.x.abs() + points.y.abs()) / WHEEL_STEP).ceil();
         // Nothing to move, or nonsense (NaN included): egui's to deal with.
         if !(1.0..=WHEEL_MAX_STEPS).contains(&steps) {
@@ -151,5 +158,107 @@ mod tests {
             assert_eq!(ctx.style_of(theme).animation_time, stock.animation_time);
             assert_eq!(ctx.style_of(theme).scroll_animation, stock.scroll_animation);
         }
+    }
+
+    /// The rewritten point steps in `events`, with their modifiers.
+    fn point_steps(events: &[Event]) -> Vec<(Vec2, Modifiers)> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                Event::MouseWheel { unit: MouseWheelUnit::Point, delta, phase: TouchPhase::Move, modifiers } => Some((*delta, *modifiers)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_page_of_wheel_scrolls_a_screen_at_once() {
+        let ctx = egui::Context::default();
+        // The frame's own screen rect says how tall a page is: one page down on a
+        // 600-point screen is 150 steps of 4 points, adding up to the whole page.
+        let mut raw = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(800.0, 600.0))),
+            events: vec![wheel(MouseWheelUnit::Page, vec2(0.0, -1.0), Modifiers::NONE)],
+            ..Default::default()
+        };
+        unsmooth_wheel(&ctx, &mut raw);
+        let steps = point_steps(&raw.events);
+        assert_eq!(steps.len(), raw.events.len());
+        assert_eq!(steps.len(), 150);
+        assert!(steps.iter().all(|(delta, _)| *delta == vec2(0.0, -4.0)));
+        // Half a page of an odd-height screen: the steps shrink to still add up.
+        raw.screen_rect = Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(800.0, 601.0)));
+        raw.events = vec![wheel(MouseWheelUnit::Page, vec2(0.0, -0.5), Modifiers::NONE)];
+        unsmooth_wheel(&ctx, &mut raw);
+        let steps = point_steps(&raw.events);
+        assert_eq!(steps.len(), 76);
+        let total: Vec2 = steps.iter().fold(Vec2::ZERO, |total, (delta, _)| total + *delta);
+        assert!(close(total, vec2(0.0, -300.5)), "{total:?}");
+        assert!(steps.iter().all(|(delta, _)| delta.y > -4.0 && delta.y < 0.0));
+    }
+
+    #[test]
+    fn rewritten_steps_keep_their_place_and_modifiers() {
+        let ctx = egui::Context::default();
+        let line = ctx.options(|o| o.input_options.line_scroll_speed);
+        let line_steps = (line / WHEEL_STEP).ceil() as usize;
+        let start = Event::MouseWheel { unit: MouseWheelUnit::Point, delta: vec2(0.0, 40.0), phase: TouchPhase::Start, modifiers: Modifiers::NONE };
+        let mut raw = RawInput {
+            events: vec![
+                Event::PointerMoved(egui::pos2(10.0, 10.0)),
+                wheel(MouseWheelUnit::Line, vec2(0.0, -1.0), Modifiers::SHIFT),
+                Event::Text("x".into()),
+                wheel(MouseWheelUnit::Point, vec2(8.0, 0.0), Modifiers::ALT),
+                start.clone(),
+            ],
+            ..Default::default()
+        };
+        unsmooth_wheel(&ctx, &mut raw);
+        // The steps stay where their event was, between the untouched input, and
+        // each run keeps the modifiers its event came with.
+        assert_eq!(raw.events.len(), line_steps + 5);
+        assert_eq!(raw.events[0], Event::PointerMoved(egui::pos2(10.0, 10.0)));
+        assert_eq!(raw.events[1 + line_steps], Event::Text("x".into()));
+        assert_eq!(raw.events[raw.events.len() - 1], start);
+        let steps = point_steps(&raw.events);
+        assert_eq!(steps.len(), line_steps + 2);
+        assert!(steps[..line_steps].iter().all(|(_, modifiers)| *modifiers == Modifiers::SHIFT));
+        let line_total: Vec2 = steps[..line_steps].iter().fold(Vec2::ZERO, |total, (delta, _)| total + *delta);
+        assert!(close(line_total, vec2(0.0, -line)), "{line_total:?}");
+        assert_eq!(steps[line_steps..], [(vec2(4.0, 0.0), Modifiers::ALT), (vec2(4.0, 0.0), Modifiers::ALT)]);
+    }
+
+    #[test]
+    fn the_step_cap_and_a_nonsense_scale_leave_the_event_alone() {
+        let ctx = egui::Context::default();
+        // Exactly at the cap the event is still rewritten; one step past it it is not;
+        // a step too small to split comes back as itself.
+        let mut raw =
+            RawInput { events: vec![wheel(MouseWheelUnit::Point, vec2(0.0, -4.0 * WHEEL_MAX_STEPS), Modifiers::NONE)], ..Default::default() };
+        unsmooth_wheel(&ctx, &mut raw);
+        assert_eq!(point_steps(&raw.events).len(), WHEEL_MAX_STEPS as usize);
+        for delta in [vec2(0.0, -4.0 * (WHEEL_MAX_STEPS + 1.0)), vec2(0.0, -0.5)] {
+            let event = wheel(MouseWheelUnit::Point, delta, Modifiers::NONE);
+            let mut raw = RawInput { events: vec![event.clone()], ..Default::default() };
+            unsmooth_wheel(&ctx, &mut raw);
+            assert_eq!(raw.events, vec![event], "{delta:?}");
+        }
+        // A page height or line size that is not a positive number must not turn
+        // the wheel around: the event is left as it came.
+        for height in [-600.0, 0.0, f32::NAN, f32::INFINITY] {
+            let event = wheel(MouseWheelUnit::Page, vec2(0.0, -1.0), Modifiers::NONE);
+            let mut raw = RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(800.0, height))),
+                events: vec![event],
+                ..Default::default()
+            };
+            unsmooth_wheel(&ctx, &mut raw);
+            assert_eq!(format!("{:?}", raw.events), format!("{:?}", vec![wheel(MouseWheelUnit::Page, vec2(0.0, -1.0), Modifiers::NONE)]), "{height}");
+        }
+        ctx.options_mut(|o| o.input_options.line_scroll_speed = -40.0);
+        let event = wheel(MouseWheelUnit::Line, vec2(0.0, -3.0), Modifiers::NONE);
+        let mut raw = RawInput { events: vec![event.clone()], ..Default::default() };
+        unsmooth_wheel(&ctx, &mut raw);
+        assert_eq!(raw.events, vec![event]);
     }
 }
