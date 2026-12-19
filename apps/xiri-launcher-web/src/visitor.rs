@@ -142,6 +142,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "tolino",
         "antgalio",
         "luneos",
+        // Boox, reMarkable and Supernote e-ink tablets and WhaleOS televisions
+        // name Linux too, and none of them runs a desktop download.
+        "boox",
+        "remarkable",
+        "supernote",
+        "whaleos",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -348,6 +354,12 @@ mod tests {
             "Mozilla/5.0 (Linux; U; de-DE) AppleWebKit/534.26 (KHTML, like Gecko) Tolino/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) ANTGalio/3.1",
             "Mozilla/5.0 (Linux; LuneOS; aarch64; rv:128.0) Gecko/128.0 Firefox/128.0",
+            // E-ink tablets and WhaleOS televisions name Linux as well; none of
+            // them runs a desktop download.
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) BOOX/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) reMarkable/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Supernote/1.0",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 WhaleOS/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
