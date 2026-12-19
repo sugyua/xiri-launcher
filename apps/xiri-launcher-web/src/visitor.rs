@@ -93,6 +93,13 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "oculusbrowser",
         "ce-html",
         "nettv",
+        // More televisions and an e-reader claim Linux naming no desktop CPU at all, so
+        // without these they would read as a Linux x64 desktop: Sharp Aquos, Hisense
+        // VIDAA and Sony Bravia TVs, and the PocketBook reader.
+        "aquos",
+        "vidaa",
+        "bravia",
+        "pocketbook",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -250,6 +257,12 @@ mod tests {
             "Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/32.0.0.0 Safari/537.36",
             "Opera/9.80 (Linux; U; CE-HTML/1.0 NETTV/3.0.1; en) Presto/2.12.362 Version/12.11",
             "Mozilla/5.0 (Windows NT 6.0; U; CE-HTML/1.0; en) AppleWebKit/534.20 (KHTML, like Gecko) NetTV/2.0.0",
+            // Sharp Aquos, Hisense VIDAA and Sony Bravia TVs and the PocketBook reader
+            // claim Linux with no desktop CPU; none of them runs a desktop download.
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) AquosBrowser/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/537.36 (KHTML, like Gecko) VIDAA/1.0 Hisense",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) BRAVIA 4K",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/533.4+ (KHTML, like Gecko) PocketBook/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
