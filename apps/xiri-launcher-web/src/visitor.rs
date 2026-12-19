@@ -172,6 +172,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "loewe",
         "regza",
         "beovision",
+        // Metz, Blaupunkt, Telefunken and Hitachi televisions name
+        // Linux too, and none of them runs a desktop download.
+        "metz",
+        "blaupunkt",
+        "telefunken",
+        "hitachi",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -408,6 +414,12 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Loewe/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) REGZA/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) BeoVision/1.0",
+            // More televisions name Linux as well; none of them runs a
+            // desktop download.
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Metz/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Blaupunkt/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Telefunken/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Hitachi/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
