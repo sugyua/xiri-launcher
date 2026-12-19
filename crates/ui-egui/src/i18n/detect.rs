@@ -120,6 +120,15 @@ mod tests {
     }
 
     #[test]
+    fn a_spaced_override_list_still_reads_in_order() {
+        // `XIRI_LAUNCHER_LOCALE="xx_XX: de-DE"` is how a person writes the list;
+        // the space after the colon must not skip the supported entry.
+        assert_eq!(first_supported("xx_XX: de-DE: en_US".split(':')), Some(Lang::DE));
+        assert_eq!(first_supported(" pt_BR.UTF-8 ".split(':')), Some(Lang::PT_BR));
+        assert_eq!(first_supported("  :\t:ja-JP".split(':')), Some(Lang::JA));
+    }
+
+    #[test]
     fn unit_tests_always_see_english_as_the_system_language() {
         // Whatever the developer's locale (or a `set_system_locales` call) says, `cfg(test)`
         // pins the system language so UI tests can drive the English labels.
