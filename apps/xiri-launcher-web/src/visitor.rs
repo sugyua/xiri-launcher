@@ -115,6 +115,13 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "firebolt/",
         "comcastappplatform",
         "tivoos/",
+        // Vizio SmartCast and Philips televisions, Roku players and Chromecast receivers
+        // claim Linux (often x86_64) too, but they are televisions and streaming sticks,
+        // not desktops that could run a download.
+        "smartcast",
+        "philipstv",
+        "roku",
+        "chromecast",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -295,6 +302,12 @@ mod tests {
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Starboard/15",
             "Mozilla/5.0 (Linux; x86_64 GNU/Linux) AppleWebKit/601.1 (KHTML, like Gecko) Version/8.0 Safari/601.1 ComcastAppPlatform AX061AEI Firebolt/0.8.1",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 TiVoOS/19.1021.16-ng",
+            // Vizio SmartCast and Philips TVs, a Roku player and a Chromecast receiver
+            // name Linux x86_64 as well; none of them runs a desktop download.
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 SmartCast/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) PhilipsTV/1.0",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Roku/1.0",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Chromecast/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
