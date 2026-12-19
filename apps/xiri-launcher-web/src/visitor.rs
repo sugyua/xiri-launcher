@@ -48,7 +48,34 @@ fn percent_decode(text: &str) -> String {
 /// Only a desktop that names no CPU at all reads as x64, as most Windows and Mac agents do.
 pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     let ua = user_agent.to_lowercase();
-    if ["iphone", "ipad", "ipod", "android", "windows phone", "windows ce", "windows mobile"].iter().any(|mobile| ua.contains(mobile)) {
+    if [
+        "iphone",
+        "ipad",
+        "ipod",
+        "android",
+        "windows phone",
+        "windows ce",
+        "windows mobile",
+        // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
+        // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
+        // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
+        "blackberry",
+        "bb10",
+        "playbook",
+        "tizen",
+        "webos",
+        "hpwos",
+        "kaios",
+        "symbian",
+        "maemo",
+        "meego",
+        "opera mini",
+        "opera mobi",
+        "iemobile",
+    ]
+    .iter()
+    .any(|mobile| ua.contains(mobile))
+    {
         return None;
     }
     let os = if ua.contains("windows") {
@@ -62,7 +89,7 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     } else {
         return None;
     };
-    let arch = if ua.contains("aarch64") || ua.contains("arm64") || ua.contains("armv8") {
+    let arch = if ua.contains("aarch64") || ua.contains("arm64") || ua.contains("armv8") || ua.contains("armv9") {
         Arch::Arm64
     } else if ua.contains("riscv64") {
         Arch::Riscv64
@@ -75,7 +102,7 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // A bare "x86" (no "_64", claimed above) and its older spellings name a 32-bit CPU:
         // offering the x64 default would offer a download that cannot run.
         Arch::X86
-    } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loongarch", "ia64"].iter().any(|cpu| ua.contains(cpu)) {
+    } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loong", "ia64"].iter().any(|cpu| ua.contains(cpu)) {
         // A named CPU with no download: no platform, not the x64 default below. "arm" alone
         // lands here because the 64-bit spellings were claimed above; what is left is 32-bit.
         return None;
@@ -147,6 +174,8 @@ mod tests {
             ("Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::Arm64 }),
             ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", Platform { os: Os::MacOs, arch: Arch::X64 }),
             ("Mozilla/5.0 (X11; Linux armv8l; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::Arm64 }),
+            // ARMv9 is 64-bit like ARMv8; only the 32-bit spellings below get no platform.
+            ("Mozilla/5.0 (X11; Linux armv9l; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::Arm64 }),
             ("Mozilla/5.0 (X11; Linux i386; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X86 }),
             ("Mozilla/5.0 (X11; FreeBSD arm64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::FreeBsd, arch: Arch::Arm64 }),
             // 64-bit x86 under its other spellings; WOW64 is a 32-bit browser on 64-bit Windows.
@@ -172,6 +201,15 @@ mod tests {
             // Windows CE / Mobile name "Windows" but run no desktop download, even on x86.
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows CE 6.0; x86)",
             "Mozilla/5.0 (Windows Mobile 10.0; ARM64) AppleWebKit/537.36",
+            // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
+            "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
+            "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
+            "Mozilla/5.0 (Linux; webOS 1.4.5; U; en-US) AppleWebKit/532.2",
+            "Mozilla/5.0 (BB10; Touch) AppleWebKit/537.10+ (KHTML, like Gecko) Version/10.0.9.2372 Mobile Safari/537.10+",
+            "Mozilla/5.0 (BlackBerry; U; BlackBerry 9900; en) AppleWebKit/534.11+",
+            "Mozilla/5.0 (Mobile; LYF/F90M/LYF-F90M-000-14-132-060817; rv:48.0) Gecko/48.0 Firefox/48.0 KAIOS/2.5",
+            "Mozilla/5.0 (SymbianOS/9.4; Series60/5.0 Nokia5800d-1; Profile/MIDP-2.1) AppleWebKit/525",
+            "Opera/9.80 (Windows Mobile; Opera Mini/5.1.21594/27.1407; U; en) Presto/2.8.119 Version/11.10",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
@@ -191,6 +229,8 @@ mod tests {
             "Mozilla/5.0 (X11; Linux mips64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "Mozilla/5.0 (X11; Linux riscv32; rv:128.0) Gecko/20100101 Firefox/128.0",
             "Mozilla/5.0 (X11; Linux loongarch64; rv:128.0) Gecko/20100101 Firefox/128.0",
+            // The short LoongArch spelling names the same CPU with no download, not x64.
+            "Mozilla/5.0 (X11; Linux loong64; rv:128.0) Gecko/20100101 Firefox/128.0",
             // A phone naming a desktop system and a 32-bit CPU is still a phone.
             "Mozilla/5.0 (iPod touch; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15",
         ] {
