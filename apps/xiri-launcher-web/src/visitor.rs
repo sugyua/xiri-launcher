@@ -100,6 +100,13 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "vidaa",
         "bravia",
         "pocketbook",
+        // Amazon's Silk browser only runs on Fire devices, yet its desktop view claims
+        // X11 Linux x86_64 and the first Kindle Fire claimed a Macintosh; a Cast receiver
+        // (CrKey) and an embedded WPE WebKit set-top box claim Linux x86_64 too. None of
+        // them can run a desktop download, whatever system they name.
+        "silk/",
+        "crkey/",
+        " wpe",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -263,6 +270,13 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/537.36 (KHTML, like Gecko) VIDAA/1.0 Hisense",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) BRAVIA 4K",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/533.4+ (KHTML, like Gecko) PocketBook/1.0",
+            // Silk's desktop view claims Linux x86_64 and the first Kindle Fire claimed a
+            // Macintosh; a Cast receiver and a WPE set-top box claim Linux x86_64. None of
+            // them runs a desktop download.
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Silk/44.1.54 like Chrome/44.0.2403.63 Safari/537.36",
+            "Mozilla/5.0 (Macintosh; U; Intel Mac OS X 10_6_3; en-us; Silk/1.0.13.81_10003810) AppleWebKit/533.16 (KHTML, like Gecko) Version/5.0 Safari/533.16",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/68.0.3440.87 Safari/537.36 CrKey/1.34.149937",
+            "Mozilla/5.0 (Linux; x86_64 GNU/Linux) AppleWebKit/601.1 (KHTML, like Gecko) Version/8.0 Safari/601.1 WPE",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
