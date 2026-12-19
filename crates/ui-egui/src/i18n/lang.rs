@@ -265,9 +265,11 @@ impl Lang {
     }
 
     /// Resolve the `interfaceLanguage` preference: a language code, or `auto` (and anything
-    /// unknown) to follow the system locale.
+    /// unknown) to follow the system locale. Surrounding whitespace or a BOM (a settings file
+    /// edited by hand) does not turn a known code into `auto`; [`Lang::from_code`] itself
+    /// stays exact.
     pub fn from_pref(pref: &str) -> Lang {
-        Lang::from_code(pref).unwrap_or_else(system_lang)
+        Lang::from_code(trimmed(pref)).unwrap_or_else(system_lang)
     }
 
     /// Every registered language.
@@ -309,10 +311,17 @@ impl Lang {
     }
 }
 
+/// A tag or preference without the whitespace or BOM that can surround it in a hand-written
+/// list (`XIRI_LAUNCHER_LOCALE="xx: de-DE"`) or a settings file. Whitespace *inside* the tag
+/// is left alone, so `de DE` still matches nothing.
+fn trimmed(tag: &str) -> &str {
+    tag.trim().trim_start_matches('\u{feff}').trim()
+}
+
 /// Candidate language codes for a locale tag, most specific first: `ru_RU.UTF-8` →
 /// `ru-ru`, `ru`.
 pub(super) fn candidates(tag: &str) -> Vec<String> {
-    let base = tag.split(['.', '@']).next().unwrap_or("").replace('_', "-").to_ascii_lowercase();
+    let base = trimmed(tag).split(['.', '@']).next().unwrap_or("").replace('_', "-").to_ascii_lowercase();
     let parts: Vec<&str> = base.split('-').filter(|p| !p.is_empty()).collect();
     (1..=parts.len()).rev().filter_map(|n| parts.get(..n)).map(|p| p.join("-")).collect()
 }
@@ -444,6 +453,28 @@ mod tests {
         assert_eq!(lang_from_tag("C.UTF-8@euro"), Some(Lang::EN));
         assert_eq!(lang_from_tag("posix"), Some(Lang::EN));
         assert_eq!(lang_from_tag("---"), None);
+    }
+
+    #[test]
+    fn surrounding_whitespace_or_a_bom_does_not_hide_a_tag_or_preference() {
+        // A hand-written list puts a space after the colon
+        // (`XIRI_LAUNCHER_LOCALE="xx: de-DE"`), and a settings file edited in a
+        // Windows editor can carry a BOM: neither may drop the language to English.
+        assert_eq!(candidates(" de-DE "), ["de-de", "de"]);
+        assert_eq!(lang_from_tag(" de-DE "), Some(Lang::DE));
+        assert_eq!(lang_from_tag("\tpt_BR.UTF-8\n"), Some(Lang::PT_BR));
+        assert_eq!(lang_from_tag("\u{feff}zh-Hans-CN"), Some(Lang::ZH_CN));
+        assert_eq!(lang_from_tag(" C.UTF-8 "), Some(Lang::EN));
+        // Unit tests pin the system language to English, so a preference that
+        // resolves to anything else proves it was read, not fallen back from.
+        assert_eq!(Lang::from_pref(" de "), Lang::DE);
+        assert_eq!(Lang::from_pref("\u{feff}pt-BR"), Lang::PT_BR);
+        assert_eq!(Lang::from_pref(" auto "), Lang::EN);
+        // Whitespace inside the tag is not a separator: these match nothing.
+        assert_eq!(lang_from_tag("de DE"), None);
+        assert_eq!(lang_from_tag("de -DE"), None);
+        assert_eq!(Lang::from_pref("pt -BR"), Lang::EN);
+        assert_eq!(lang_from_tag("   "), None);
     }
 
     #[test]
