@@ -14,7 +14,16 @@ use crate::widgets;
 /// The size of a large dialog: the window less a margin all round, no larger than `max`.
 pub(crate) fn size(ctx: &Context, max: Vec2) -> Vec2 {
     let screen = ctx.content_rect();
-    vec2((screen.width() - 64.0).clamp(1.0, max.x), (screen.height() - 48.0).clamp(1.0, max.y))
+    vec2(axis(screen.width() - 64.0, max.x), axis(screen.height() - 48.0, max.y))
+}
+
+/// One dialog axis: `available` (the window less its margin), at least a point and no more
+/// than `max`. A nonsense cap never panics (`clamp` would, on a cap under the floor or a NaN):
+/// a cap at or below the floor still leaves the one-point minimum every tiny window gets, and
+/// a NaN cap is no cap at all, so the window's own size decides.
+fn axis(available: f32, max: f32) -> f32 {
+    let cap = if max.is_nan() { f32::INFINITY } else { max.max(1.0) };
+    if available.is_nan() { 1.0 } else { available.clamp(1.0, cap) }
 }
 
 /// The modal's frame: no inner margin, so the header can run to the edges.
@@ -74,7 +83,10 @@ pub(crate) fn columns(ui: &mut Ui, wide: bool, gap: f32, left: impl FnOnce(&mut 
         right(ui);
         return;
     }
-    let w = ((ui.available_width() - gap) / 2.0).floor();
+    // A nonsense gap (negative, NaN, infinite) is no gap, and a gap wider than the row leaves
+    // two empty columns rather than a negative width for each.
+    let gap = if gap.is_finite() { gap.clamp(0.0, ui.available_width().max(0.0)) } else { 0.0 };
+    let w = ((ui.available_width() - gap) / 2.0).floor().max(0.0);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         ui.vertical(|ui| {
@@ -138,6 +150,13 @@ mod tests {
         assert_eq!(in_window(50.0, 40.0, |ui| size(ui.ctx(), vec2(1100.0, 760.0))), vec2(1.0, 1.0));
         // The max binds per axis: a wide but short window keeps the full width allowance.
         assert_eq!(in_window(2000.0, 600.0, |ui| size(ui.ctx(), vec2(1100.0, 760.0))), vec2(1100.0, 552.0));
+        // A cap under the one-point floor (or negative) still leaves that minimum instead of
+        // panicking in `clamp`, whose bounds would be inverted.
+        assert_eq!(in_window(800.0, 600.0, |ui| size(ui.ctx(), vec2(0.0, -5.0))), vec2(1.0, 1.0));
+        assert_eq!(in_window(800.0, 600.0, |ui| size(ui.ctx(), vec2(0.5, 50.0))), vec2(1.0, 50.0));
+        // A NaN cap is no cap: the window less its margin decides, per axis.
+        assert_eq!(in_window(800.0, 600.0, |ui| size(ui.ctx(), vec2(f32::NAN, 50.0))), vec2(736.0, 50.0));
+        assert_eq!(in_window(800.0, 600.0, |ui| size(ui.ctx(), vec2(f32::INFINITY, f32::NAN))), vec2(736.0, 552.0));
     }
 
     #[test]
@@ -193,6 +212,28 @@ mod tests {
         // Stacked: each gets the full width, the second below the first.
         assert_eq!((seen[0].1, seen[1].1), (800.0, 800.0));
         assert!(seen[1].2 > seen[0].2, "{seen:?}");
+    }
+
+    #[test]
+    fn columns_survive_a_nonsense_gap() {
+        // The widths the two columns are given, in an 800-wide window.
+        fn widths(gap: f32) -> Vec<f32> {
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            let (a, b) = (Rc::clone(&seen), Rc::clone(&seen));
+            in_window(800.0, 600.0, move |ui| {
+                columns(ui, true, gap, |ui| a.borrow_mut().push(ui.available_width()), |ui| b.borrow_mut().push(ui.available_width()));
+            });
+            seen.borrow().clone()
+        }
+        // An odd remainder stays unspent: (800 - 21) / 2 floors to 389 a side.
+        assert_eq!(widths(21.0), [389.0, 389.0]);
+        // A negative, NaN or infinite gap is no gap, never wider-than-half columns.
+        assert_eq!(widths(-20.0), [400.0, 400.0]);
+        assert_eq!(widths(f32::NAN), [400.0, 400.0]);
+        assert_eq!(widths(f32::INFINITY), [400.0, 400.0]);
+        // A gap at or past the whole row leaves empty columns, never a negative width.
+        assert_eq!(widths(800.0), [0.0, 0.0]);
+        assert_eq!(widths(900.0), [0.0, 0.0]);
     }
 
     #[test]
