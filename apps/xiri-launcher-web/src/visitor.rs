@@ -107,6 +107,14 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "silk/",
         "crkey/",
         " wpe",
+        // Embedded TV runtimes claim X11 Linux x86_64 too: YouTube's Cobalt (on its
+        // Starboard porting layer), Comcast's Firebolt app platform and TiVo OS run on
+        // televisions and set-top boxes, not on a desktop that could use a download.
+        "cobalt/",
+        "starboard/",
+        "firebolt/",
+        "comcastappplatform",
+        "tivoos/",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -280,6 +288,13 @@ mod tests {
             "Mozilla/5.0 (Macintosh; U; Intel Mac OS X 10_6_3; en-us; Silk/1.0.13.81_10003810) AppleWebKit/533.16 (KHTML, like Gecko) Version/5.0 Safari/533.16",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/68.0.3440.87 Safari/537.36 CrKey/1.34.149937",
             "Mozilla/5.0 (Linux; x86_64 GNU/Linux) AppleWebKit/601.1 (KHTML, like Gecko) Version/8.0 Safari/601.1 WPE",
+            // Embedded TV runtimes name Linux x86_64 as well: Cobalt/Starboard, the
+            // Firebolt app platform and TiVo OS run on TVs and set-top boxes, so none
+            // of them gets the desktop download their user agent seems to ask for.
+            "Mozilla/5.0 (X11; Linux x86_64) Cobalt/23.lts.1.0-qa (unlike Gecko) v8/8.8.278.8-jit gles Starboard/15",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Starboard/15",
+            "Mozilla/5.0 (Linux; x86_64 GNU/Linux) AppleWebKit/601.1 (KHTML, like Gecko) Version/8.0 Safari/601.1 ComcastAppPlatform AX061AEI Firebolt/0.8.1",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 TiVoOS/19.1021.16-ng",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
