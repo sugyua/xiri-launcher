@@ -166,6 +166,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "dreambox",
         "vuplus",
         "openpli",
+        // Grundig, Loewe, Toshiba REGZA and Bang & Olufsen BeoVision
+        // televisions name Linux too, and none of them runs a desktop download.
+        "grundig",
+        "loewe",
+        "regza",
+        "beovision",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -396,6 +402,12 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Dreambox/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Vuplus/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) OpenPLi/1.0",
+            // Televisions name Linux as well; none of them runs a
+            // desktop download.
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Grundig/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Loewe/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) REGZA/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) BeoVision/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
