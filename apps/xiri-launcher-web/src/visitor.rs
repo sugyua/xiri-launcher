@@ -601,6 +601,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "azpen",
         "contixo",
         "vankyo",
+        // Fusion5, Ematic, iView and Nextbook devices name Linux
+        // by brand too, and none of them runs a desktop download.
+        "fusion5",
+        "ematic",
+        "iview",
+        "nextbook",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -1139,6 +1145,10 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Azpen/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Contixo/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Vankyo/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Fusion5/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Ematic/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) iView/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Nextbook/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
