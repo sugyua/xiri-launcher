@@ -637,6 +637,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "teclast",
         "jumper",
         "voyo",
+        // Headwolf, Xgody, Yestel and Doro devices name Linux
+        // by brand too, and none of them runs a desktop download.
+        "headwolf",
+        "xgody",
+        "yestel",
+        "doro",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -1199,6 +1205,10 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Teclast/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Jumper/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Voyo/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Headwolf/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Xgody/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Yestel/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Doro/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
