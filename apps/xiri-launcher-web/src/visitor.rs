@@ -727,6 +727,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "revengeos",
         "aosip",
         "resurrectionremix",
+        // AICP, DirtyUnicorns, CarbonROM and Bootleggers devices name
+        // Linux too, and none of them runs a desktop download.
+        "aicp",
+        "dirtyunicorns",
+        "carbonrom",
+        "bootleggers",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -1349,6 +1355,10 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) RevengeOS/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) AOSiP/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) ResurrectionRemix/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) AICP/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) DirtyUnicorns/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) CarbonROM/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Bootleggers/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
