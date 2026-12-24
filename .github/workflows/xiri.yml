@@ -78,9 +78,6 @@ jobs:
   lint:
     name: fmt + clippy
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -98,15 +95,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: clippy
         if: ${{ !cancelled() }}
-        run: |
-          set +e
-          cargo clippy --locked --workspace --all-targets -- -D warnings 2>/tmp/clippy.log
-          code=$?
-          if [ "$code" -ne 0 ] && [ -n "${{ github.event.pull_request.number }}" ]; then
-            { echo 'Diagnostico temporario do clippy (XIR-9 fatia 209), ultimas linhas:'; echo '```'; tail -n 120 /tmp/clippy.log; echo '```'; } > /tmp/clippy-tail.md
-            GH_TOKEN="${{ github.token }}" gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file /tmp/clippy-tail.md || true
-          fi
-          exit "$code"
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
   non-windows:
     name: Non-Windows check
     runs-on: ubuntu-latest
