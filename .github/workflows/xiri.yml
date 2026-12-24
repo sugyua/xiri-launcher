@@ -95,7 +95,14 @@ jobs:
         run: cargo fmt --all -- --check
       - name: clippy
         if: ${{ !cancelled() }}
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        run: |
+          set +e
+          cargo clippy --locked --workspace --all-targets -- -D warnings 2>/tmp/clippy.log
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            grep -E '^(error|  -->|   =)' /tmp/clippy.log | head -n 10 | while IFS= read -r line; do echo "::error::clippy: $line"; done
+          fi
+          exit "$code"
   non-windows:
     name: Non-Windows check
     runs-on: ubuntu-latest
