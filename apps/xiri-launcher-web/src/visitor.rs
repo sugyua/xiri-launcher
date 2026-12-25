@@ -985,6 +985,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "audioos",
         "bridgeos",
         "homepod",
+        // CarPlay, Echo Show, Google TV and Meta Portal agents name Mac OS X
+        // or Linux, and none of them runs a desktop download.
+        "carplay",
+        "echo show",
+        "google tv",
+        "meta portal",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -1779,6 +1785,10 @@ mod tests {
             "Mozilla/5.0 (Speaker; CPU audioOS 17_0 like Mac OS X) AppleWebKit/605.1.15",
             "Mozilla/5.0 (Bridge; CPU bridgeOS 8_0 like Mac OS X) AppleWebKit/605.1.15",
             "Mozilla/5.0 (HomePod; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (CarPlay; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Echo Show/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Google TV/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Meta Portal/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
