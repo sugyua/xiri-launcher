@@ -979,6 +979,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "tvos",
         "fire os",
         "visionos",
+        // watchOS, audioOS, bridgeOS and HomePod agents claim Mac OS X
+        // naming no desktop CPU, and none of them runs a desktop download.
+        "watchos",
+        "audioos",
+        "bridgeos",
+        "homepod",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -1769,6 +1775,10 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) tvOS/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Fire OS/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) visionOS/1.0",
+            "Mozilla/5.0 (Watch; CPU watchOS 10_4 like Mac OS X) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (Speaker; CPU audioOS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (Bridge; CPU bridgeOS 8_0 like Mac OS X) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (HomePod; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
