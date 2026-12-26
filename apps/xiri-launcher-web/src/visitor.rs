@@ -1148,6 +1148,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "panatta",
         "atlantisstrength",
         "arsenalstrength",
+        // PrimeFitness, EscapeFitness, Merrithew and BalancedBody fitness-equipment
+        // agents name Linux, but none of them runs a desktop download.
+        "primefitness",
+        "escapefitness",
+        "merrithew",
+        "balancedbody",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -2050,6 +2056,10 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Panatta/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) AtlantisStrength/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) ArsenalStrength/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) PrimeFitness/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) EscapeFitness/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Merrithew/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) BalancedBody/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
