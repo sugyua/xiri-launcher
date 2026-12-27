@@ -1319,6 +1319,13 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "vitalfitacademia",
         "activefitacademia",
         "healthyfitacademia",
+        // AlphaFitAcademia, BetaFitAcademia, OmegaFitAcademia and
+        // CoreFitAcademia fitness-equipment agents name Linux, but none
+        // of them runs a desktop download.
+        "alphafitacademia",
+        "betafitacademia",
+        "omegafitacademia",
+        "corefitacademia",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -2329,6 +2336,10 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) VitalFitAcademia/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) ActiveFitAcademia/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) HealthyFitAcademia/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) AlphaFitAcademia/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) BetaFitAcademia/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) OmegaFitAcademia/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) CoreFitAcademia/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
