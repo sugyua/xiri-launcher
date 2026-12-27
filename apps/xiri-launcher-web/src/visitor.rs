@@ -1190,6 +1190,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "anytimefitness",
         "equinox",
         "lafitness",
+        // 24HourFitness, LifeTimeFitness, BlinkFitness and EOSFitness fitness-equipment
+        // agents name Linux, but none of them runs a desktop download.
+        "24hourfitness",
+        "lifetimefitness",
+        "blinkfitness",
+        "eosfitness",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -2120,6 +2126,10 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) AnytimeFitness/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Equinox/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) LAFitness/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) 24HourFitness/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) LifeTimeFitness/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) BlinkFitness/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) EOSFitness/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
