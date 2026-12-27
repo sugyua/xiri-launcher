@@ -1270,6 +1270,13 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "liveacademia",
         "movafit",
         "newfitacademia",
+        // FitOne, EvoqueAcademia, CompanhiaAthletica and Pro3Academia
+        // fitness-equipment agents name Linux, but none of them runs a
+        // desktop download.
+        "fitone",
+        "evoqueacademia",
+        "companhiaathletica",
+        "pro3academia",
     ]
     .iter()
     .any(|mobile| ua.contains(mobile))
@@ -2252,6 +2259,10 @@ mod tests {
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) LiveAcademia/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) MovaFit/1.0",
             "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) NewFitAcademia/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) FitOne/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) EvoqueAcademia/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) CompanhiaAthletica/1.0",
+            "Mozilla/5.0 (Linux; U; en-US) AppleWebKit/534.26 (KHTML, like Gecko) Pro3Academia/1.0",
             "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36",
             "Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "",
