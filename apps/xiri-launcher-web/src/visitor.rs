@@ -1310,11 +1310,7 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     }
     // "Win64"/"Win32"/"WinNT" without the word Windows still name a Windows desktop;
     // the consoles and headsets that claim Win64 are already turned away above.
-    let os = if ua.contains("windows")
-        || ua.contains("win64")
-        || ua.contains("win32")
-        || ua.contains("winnt")
-    {
+    let os = if ua.contains("windows") || ua.contains("win64") || ua.contains("win32") || ua.contains("winnt") {
         Os::Windows
     } else if ua.contains("mac os") || ua.contains("macintosh") {
         Os::MacOs
