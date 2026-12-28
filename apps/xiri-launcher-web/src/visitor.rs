@@ -140,6 +140,14 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "mac os x 10_6",
     "mac os x 10.7",
     "mac os x 10.6",
+    // Mac OS X 10.8/10.9 (Mountain Lion/Mavericks) names "Mac OS" too,
+    // but it likewise predates every current download; spelled out with
+    // an Intel CPU or none at all it used to read as the Mac x64 default.
+    // Both spellings agents use are covered, as above.
+    "mac os x 10_9",
+    "mac os x 10_8",
+    "mac os x 10.9",
+    "mac os x 10.8",
     // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
     // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
     // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
@@ -1616,6 +1624,13 @@ mod tests {
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_6_8) AppleWebKit/534.50",
             "Mozilla/5.0 (Macintosh; U; Mac OS X 10.7; en-US) AppleWebKit/534.57",
             "Mozilla/5.0 (Macintosh; U; Mac OS X 10.6; en-US) AppleWebKit/534.50",
+            // Mac OS X 10.8/10.9 likewise predates every current
+            // download; with an Intel CPU or none named it used to read
+            // as the Mac x64 default.
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_9_5) AppleWebKit/537.78",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_8_5) AppleWebKit/536.30",
+            "Mozilla/5.0 (Macintosh; U; Mac OS X 10.9; en-US) AppleWebKit/537.78",
+            "Mozilla/5.0 (Macintosh; U; Mac OS X 10.8; en-US) AppleWebKit/536.30",
             // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
             "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
