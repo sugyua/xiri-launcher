@@ -1330,7 +1330,7 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // 64-bit Windows, so the machine still runs the x64 download. This comes before the
         // bare "x86" below, which "x86_64" contains.
         Arch::X64
-    } else if ["i686", "i586", "i486", "i386", "ia32", "x86", "win32"].iter().any(|cpu| ua.contains(cpu)) {
+    } else if ["i686", "i586", "i486", "i386", "ia32", "i86pc", "x86", "win32"].iter().any(|cpu| ua.contains(cpu)) {
         // A bare "x86" (no "_64", claimed above) and its older spellings name a 32-bit CPU:
         // offering the x64 default would offer a download that cannot run. "Win32" without
         // WOW64 (claimed above) is the same claim; the x86 download still runs on 64-bit
@@ -1431,6 +1431,10 @@ mod tests {
             // "x86-64" with a hyphen is the same 64-bit CPU, not the bare 32-bit "x86".
             ("Mozilla/5.0 (X11; Linux x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X64 }),
             ("Mozilla/5.0 (X11; FreeBSD x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::FreeBsd, arch: Arch::X64 }),
+            // "i86pc" is the old PC-platform name for 32-bit x86; it contains no "x86"
+            // for the bare spelling above to catch, so it used to read as the x64 default.
+            ("Mozilla/5.0 (X11; Linux i86pc; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X86 }),
+            ("Mozilla/5.0 (X11; Linux x86pc; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X86 }),
         ];
         for (ua, platform) in cases {
             assert_eq!(platform_from_user_agent(ua), Some(platform), "{ua}");
