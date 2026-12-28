@@ -87,6 +87,14 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows vista",
     "windows 7",
     "windows 8",
+    // Windows RT tablets and Windows 10 Mobile phones name "Windows" too,
+    // but neither runs a desktop download: RT only ran Store apps, and
+    // the mobile release is a phone system. Spelled out they used to
+    // read as the Windows x64 default; the short Win10 Mobile spelling
+    // never named a platform, and stays that way here.
+    "windows rt",
+    "windows 10 mobile",
+    "win10 mobile",
     // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
     // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
     // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
@@ -1524,6 +1532,13 @@ mod tests {
             "Mozilla/4.0 (compatible; MSIE 7.0; Windows Vista)",
             "Mozilla/5.0 (Windows 7; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows 8.1; Win64; x64) AppleWebKit/537.36",
+            // Windows RT and Windows 10 Mobile name "Windows" too, but run no
+            // desktop download either; spelled out they used to fall through
+            // to the Windows x64 default (or Windows ARM64 on the phone).
+            "Mozilla/5.0 (compatible; MSIE 10.0; Windows RT; Trident/6.0)",
+            "Mozilla/5.0 (Windows RT 8.1) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 Mobile; ARM64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Win10 Mobile; ARM64) AppleWebKit/537.36",
             // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
             "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
