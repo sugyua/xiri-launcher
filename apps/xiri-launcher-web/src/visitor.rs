@@ -117,6 +117,21 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "mac os x 10_2",
     "mac os x 10.3",
     "mac os x 10.2",
+    // Mac OS X 10.0/10.1 (Cheetah/Puma) is the oldest of all and names
+    // "Mac OS" too; spelled out with no PowerPC CPU named it used to read
+    // as the Mac x64 default. The 10.1 tokens carry the delimiter that
+    // follows them, because a bare "10_1"/"10.1" is also a prefix of the
+    // 10.10-10.15 agents that must keep their download.
+    "mac os x 10_1_",
+    "mac os x 10_1;",
+    "mac os x 10_1)",
+    "mac os x 10_1 ",
+    "mac os x 10.1.",
+    "mac os x 10.1;",
+    "mac os x 10.1)",
+    "mac os x 10.1 ",
+    "mac os x 10_0",
+    "mac os x 10.0",
     // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
     // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
     // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
@@ -1580,6 +1595,12 @@ mod tests {
             "Mozilla/5.0 (Macintosh; U; Mac OS X 10_2_8; en) AppleWebKit/125.5",
             "Mozilla/5.0 (Macintosh; U; Mac OS X 10.3; en-US) AppleWebKit/312.8",
             "Mozilla/5.0 (Macintosh; U; Mac OS X 10.2; en-US) AppleWebKit/125.5",
+            // Mac OS X 10.0/10.1 is the oldest of all; naming no PowerPC
+            // CPU it used to read as the Mac x64 default the same way.
+            "Mozilla/5.0 (Macintosh; U; Mac OS X 10_1_5; en) AppleWebKit/85.8",
+            "Mozilla/5.0 (Macintosh; U; Mac OS X 10_0_4; en) AppleWebKit/85.8",
+            "Mozilla/5.0 (Macintosh; U; Mac OS X 10.1; en-US) AppleWebKit/85.8",
+            "Mozilla/5.0 (Macintosh; U; Mac OS X 10.0; en-US) AppleWebKit/85.8",
             // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
             "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
