@@ -1308,7 +1308,9 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     if NO_PLATFORM_TOKENS.iter().any(|mobile| ua.contains(mobile)) {
         return None;
     }
-    let os = if ua.contains("windows") {
+    // "Win64"/"Win32" without the word Windows still name a Windows desktop; the
+    // consoles and headsets that claim Win64 are already turned away above.
+    let os = if ua.contains("windows") || ua.contains("win64") || ua.contains("win32") {
         Os::Windows
     } else if ua.contains("mac os") || ua.contains("macintosh") {
         Os::MacOs
@@ -1328,9 +1330,11 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // 64-bit Windows, so the machine still runs the x64 download. This comes before the
         // bare "x86" below, which "x86_64" contains.
         Arch::X64
-    } else if ["i686", "i586", "i486", "i386", "ia32", "x86"].iter().any(|cpu| ua.contains(cpu)) {
+    } else if ["i686", "i586", "i486", "i386", "ia32", "x86", "win32"].iter().any(|cpu| ua.contains(cpu)) {
         // A bare "x86" (no "_64", claimed above) and its older spellings name a 32-bit CPU:
-        // offering the x64 default would offer a download that cannot run.
+        // offering the x64 default would offer a download that cannot run. "Win32" without
+        // WOW64 (claimed above) is the same claim; the x86 download still runs on 64-bit
+        // Windows, so erring this way never offers a download that cannot run.
         Arch::X86
     } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loong", "ia64", "alpha", "hppa", "m68k", "sh4", "e2k"]
         .iter()
@@ -1418,6 +1422,9 @@ mod tests {
             ("Mozilla/5.0 (Windows NT 10.0; x86) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X86 }),
             ("Mozilla/5.0 (X11; Linux i586; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X86 }),
             ("Mozilla/5.0 (X11; Linux ia32; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X86 }),
+            // Win64/Win32 alone still name a Windows desktop, at the width they claim.
+            ("Mozilla/5.0 (Win64; x64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
+            ("Mozilla/5.0 (Win32) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X86 }),
         ];
         for (ua, platform) in cases {
             assert_eq!(platform_from_user_agent(ua), Some(platform), "{ua}");
