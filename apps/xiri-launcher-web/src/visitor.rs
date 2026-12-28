@@ -1312,7 +1312,7 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     // the consoles and headsets that claim Win64 are already turned away above.
     let os = if ua.contains("windows") || ua.contains("win64") || ua.contains("win32") || ua.contains("winnt") {
         Os::Windows
-    } else if ua.contains("mac os") || ua.contains("macintosh") || ua.contains("macos") {
+    } else if ua.contains("mac os") || ua.contains("macintosh") || ua.contains("macos") || ua.contains("os x") || ua.contains("osx") {
         Os::MacOs
     } else if ua.contains("freebsd") {
         Os::FreeBsd
@@ -1439,6 +1439,10 @@ mod tests {
             // the phones and watches that claim "like Mac OS X" are turned away above.
             ("Mozilla/5.0 (MacOS; ARM64) AppleWebKit/605.1.15", Platform { os: Os::MacOs, arch: Arch::Arm64 }),
             ("Mozilla/5.0 (MacOS 14_4; x86_64) AppleWebKit/605.1.15", Platform { os: Os::MacOs, arch: Arch::X64 }),
+            // "OSX"/"OS X" without the word Mac name the same desktop; the phones, watches
+            // and televisions that claim "like Mac OS X" are turned away above.
+            ("Mozilla/5.0 (OSX; ARM64) AppleWebKit/605.1.15", Platform { os: Os::MacOs, arch: Arch::Arm64 }),
+            ("Mozilla/5.0 (OS X 10_15_7; x86_64) AppleWebKit/605.1.15", Platform { os: Os::MacOs, arch: Arch::X64 }),
         ];
         for (ua, platform) in cases {
             assert_eq!(platform_from_user_agent(ua), Some(platform), "{ua}");
