@@ -1325,7 +1325,7 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         Arch::Arm64
     } else if ua.contains("riscv64") {
         Arch::Riscv64
-    } else if ua.contains("x86_64") || ua.contains("amd64") || ua.contains("wow64") {
+    } else if ua.contains("x86_64") || ua.contains("x86-64") || ua.contains("amd64") || ua.contains("wow64") {
         // Named 64-bit x86, spelled the ways agents spell it. WOW64 is a 32-bit browser on
         // 64-bit Windows, so the machine still runs the x64 download. This comes before the
         // bare "x86" below, which "x86_64" contains.
@@ -1428,6 +1428,9 @@ mod tests {
             // "WinNT" alone names Windows too, at the width its CPU token claims.
             ("Mozilla/5.0 (WinNT; x86_64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
             ("Mozilla/5.0 (WinNT; i686) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X86 }),
+            // "x86-64" with a hyphen is the same 64-bit CPU, not the bare 32-bit "x86".
+            ("Mozilla/5.0 (X11; Linux x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X64 }),
+            ("Mozilla/5.0 (X11; FreeBSD x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::FreeBsd, arch: Arch::X64 }),
         ];
         for (ua, platform) in cases {
             assert_eq!(platform_from_user_agent(ua), Some(platform), "{ua}");
