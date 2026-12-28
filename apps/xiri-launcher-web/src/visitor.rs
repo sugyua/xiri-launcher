@@ -119,7 +119,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // claim Linux (often x86_64) too, but they are televisions and streaming sticks,
         // not desktops that could run a download.
         "smartcast",
-        "philipstv",
         "roku",
         "chromecast",
         // LG spells webOS with a zero in some television agents ("Web0S"), so the
@@ -175,7 +174,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // Metz, Blaupunkt, Telefunken and Hitachi televisions name
         // Linux too, and none of them runs a desktop download.
         "metz",
-        "blaupunkt",
         "telefunken",
         "hitachi",
         // Sanyo, Emerson, Funai and Magnavox televisions name Linux too, and
@@ -262,7 +260,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // Salora, Nordmende, Reflexion and TechniSat televisions name Linux by
         // brand too, and none of them runs a desktop download.
         "salora",
-        "nordmende",
         "reflexion",
         "technisat",
         // Cello, Luxor, Logik and Medion televisions name Linux by
@@ -435,7 +432,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "oneplus",
         // Motorola, Nokia, Honor and Infinix televisions name Linux
         // by brand too, and none of them runs a desktop download.
-        "motorola",
         "nokia",
         "honor",
         "infinix",
@@ -471,7 +467,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "doogee",
         // Oukitel, Cubot, Umidigi and Elephone devices name Linux
         // by brand too, and none of them runs a desktop download.
-        "oukitel",
         "cubot",
         "umidigi",
         "elephone",
@@ -603,7 +598,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "vankyo",
         // Fusion5, Ematic, iView and Nextbook devices name Linux
         // by brand too, and none of them runs a desktop download.
-        "fusion5",
         "ematic",
         "iview",
         "nextbook",
@@ -648,7 +642,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "emporia",
         "gigaset",
         "brondi",
-        "switel",
         // Bea-fon, Audioline, Telme and Mudita devices name Linux
         // by brand too, and none of them runs a desktop download.
         "bea-fon",
@@ -688,18 +681,15 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // GrapheneOS, CalyxOS, iodéOS and DivestOS devices name Linux
         // too, and none of them runs a desktop download.
         "grapheneos",
-        "calyxos",
         "iodéos",
         "divestos",
         // ArrowOS, crDroid, PixelExperience and OmniROM devices name
         // Linux too, and none of them runs a desktop download.
         "arrowos",
         "crdroid",
-        "pixelexperience",
         "omnirom",
         // Havoc-OS, BlissROMs, DerpFest and SuperiorOS devices name
         // Linux too, and none of them runs a desktop download.
-        "havoc-os",
         "blissroms",
         "derpfest",
         "superioros",
@@ -708,18 +698,14 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "evolutionx",
         "projectelixir",
         "awakenos",
-        "corvusos",
         // NusantaraROM, AncientOS, CherishOS and SparkOS devices name
         // Linux too, and none of them runs a desktop download.
-        "nusantararom",
         "ancientos",
         "cherishos",
-        "sparkos",
         // VoltageOS, RisingOS, PixelOS and AlphaDroid devices name
         // Linux too, and none of them runs a desktop download.
         "voltageos",
         "risingos",
-        "pixelos",
         "alphadroid",
         // DotOS, RevengeOS, AOSiP and ResurrectionRemix devices name
         // Linux too, and none of them runs a desktop download.
@@ -742,7 +728,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // SyberiaOS, OctaviOS, LegionOS and ShapeShiftOS devices name
         // Linux too, and none of them runs a desktop download.
         "syberiaos",
-        "octavios",
         "legionos",
         "shapeshiftos",
         // StagOS, PotatoOS, KangOS and RiceDroid devices name
@@ -766,9 +751,7 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // OxygenOS, FuntouchOS, MagicOS and RealmeUI devices name Linux
         // too, and none of them runs a desktop download.
         "oxygenos",
-        "funtouchos",
         "magicos",
-        "realmeui",
         // NothingOS, ZenUI, EMUI and Flyme devices name Linux too,
         // and none of them runs a desktop download.
         "nothingos",
@@ -780,10 +763,8 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "originos",
         "hios",
         "zui",
-        "smartisanos",
         // NubiaUI, AmigoOS, YunOS and LewaOS devices name Linux too,
         // and none of them runs a desktop download.
-        "nubiaui",
         "amigoos",
         "yunos",
         "lewaos",
@@ -808,13 +789,11 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // ExTHMUI, ParanoidAndroid, ValidusOS and TipsyOS devices name
         // Linux too, and none of them runs a desktop download.
         "exthmui",
-        "paranoidandroid",
         "validusos",
         "tipsyos",
         // Beanstalk, TeslaOS, LiquidSmooth and Vanir devices name Linux
         // too, and none of them runs a desktop download.
         "beanstalk",
-        "teslaos",
         "liquidsmooth",
         "vanir",
         // AOKP, PureNexus, XenonHD and HalogenOS devices name Linux too,
@@ -825,15 +804,12 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "halogenos",
         // PixelPlusUI, InfinityX, AfterlifeOS and NusantaraProject devices
         // name Linux too, and none of them runs a desktop download.
-        "pixelplusui",
         "infinityx",
         "afterlifeos",
-        "nusantaraproject",
         // LMODroid, YAAP, SailfishOS and UbuntuTouch devices name Linux
         // too, and none of them runs a desktop download.
         "lmodroid",
         "yaap",
-        "sailfishos",
         "ubuntutouch",
         // AxionOS, FuriOS, CloverProject and EternityOS devices name Linux
         // too, and none of them runs a desktop download.
@@ -845,18 +821,15 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // and none of them runs a desktop download.
         "iodeos",
         "copperheados",
-        "havocos",
         "mistos",
         // ProtonAOSP, StatiXOS, AOSPExtended and DroidOnTime devices name
         // Linux too, and none of them runs a desktop download.
         "protonaosp",
-        "statixos",
         "aospextended",
         "droidontime",
         // ElixirOS, ZenXOS, PalladiumOS and GenesisOS devices name Linux too,
         // and none of them runs a desktop download.
         "elixiros",
-        "zenxos",
         "palladiumos",
         "genesisos",
         // PACROM, LiquidRemix, RebootOS and PixelExperience devices name Linux
@@ -864,7 +837,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "pacrom",
         "liquidremix",
         "rebootos",
-        "pixelxperience",
         // ColtOS, FireHound, ViperOS and GroundZero devices name Linux too,
         // and none of them runs a desktop download.
         "coltos",
@@ -880,7 +852,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // TequilaOS, Sakura, MikuUI and Descendant devices name Linux
         // too, and none of them runs a desktop download.
         "tequilaos",
-        "sakura",
         "mikuui",
         "descendant",
         // WaveOS, NitrogenOS, DroidX and CrownOS devices name Linux
@@ -893,7 +864,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // too, and none of them runs a desktop download.
         "extendedui",
         "horizondroid",
-        "pixelblaster",
         "project404",
         // GZOSP, CandyROMs, BrokenOS and HexagonROM devices name Linux too,
         // and none of them runs a desktop download.
@@ -904,19 +874,15 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // BlazeOS, RiceDroid, BlissOS and UnicornOS devices name Linux too,
         // and none of them runs a desktop download.
         "blazeos",
-        "ricedroid",
         "blissos",
         "unicornos",
         // ZenithOS, PixelDust, ChromaROM and BrokenROM devices name Linux too,
         // and none of them runs a desktop download.
-        "zenithos",
-        "pixeldust",
         "chromarom",
         "brokenrom",
         // CyanogenMod, NamelessROM, MahdiROM and ExodusROM devices name Linux too,
         // and none of them runs a desktop download.
         "cyanogenmod",
-        "namelessrom",
         "mahdirom",
         "exodusrom",
         // SlimKat, Temasek, GummyROM and PurityROM devices name Linux too,
@@ -933,8 +899,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "rog ui",
         // MotoBlur, HTC Sense, Optimus UI and Timescape devices name Linux too,
         // and none of them runs a desktop download.
-        "motoblur",
-        "htc sense",
         "optimus ui",
         "timescape",
         // LG UX, Dell Stage, Acer UI and Vibe UI devices name Linux too,
@@ -948,12 +912,9 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "mifavor",
         "cool ui",
         "amigo ui",
-        "nubia ui",
         // Xperia UI, Emotion UI, itelOS and Baidu OS devices name Linux too,
         // and none of them runs a desktop download.
-        "xperia ui",
         "emotion ui",
-        "itelos",
         "baidu os",
         // LeWa OS, Funtouch, One UI and Magic UI devices name Linux too,
         // and none of them runs a desktop download.
@@ -1014,17 +975,13 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "wahoo",
         "whoop",
         "oura/",
-        "hammerhead",
         // Peloton, Tonal, Hydrow and NordicTrack fitness-equipment agents
         // name Linux, but none of them runs a desktop download.
         "peloton",
-        "tonal/",
         "hydrow",
-        "nordictrack",
         // Echelon, iFit, ProForm and Bowflex fitness-equipment agents name
         // Linux, but none of them runs a desktop download.
         "echelon",
-        "ifit/",
         "proform",
         "bowflex",
         // Schwinn, Nautilus, Precor and Technogym fitness-equipment agents name
@@ -1038,7 +995,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "lifefitness",
         "startrac",
         "cybex",
-        "hammerstrength",
         // OctaneFitness, SportsArt, TrueFitness and Woodway fitness-equipment
         // agents name Linux, but none of them runs a desktop download.
         "octanefitness",
@@ -1103,7 +1059,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // Xterra, SunnyHealth, Marcy and GoldsGym fitness-equipment
         // agents name Linux, but none of them runs a desktop download.
         "xterra",
-        "sunnyhealth",
         "marcy",
         "goldsgym",
         // BodyCraft, InspireFitness, Powertec and ValorFitness fitness-equipment
@@ -1228,7 +1183,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         "fitnessconnection",
         // GoodLifeFitness, Fit4Less, FitnessWorld and ClubFitness fitness-equipment
         // agents name Linux, but none of them runs a desktop download.
-        "goodlifefitness",
         "fit4less",
         "fitnessworld",
         "clubfitness",
@@ -1282,7 +1236,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // desktop download.
         "xprimeacademia",
         "allfitacademia",
-        "fitclassacademia",
         "yesfitacademia",
         // IronFitAcademia, GymFitAcademia, FitLifeAcademia and
         // SportFitAcademia fitness-equipment agents name Linux, but none
@@ -1324,7 +1277,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // of them runs a desktop download.
         "alphafitacademia",
         "betafitacademia",
-        "omegafitacademia",
         "corefitacademia",
         // DeltaFitAcademia, GammaFitAcademia, SigmaFitAcademia and
         // ZenFitAcademia fitness-equipment agents name Linux, but none
@@ -1336,7 +1288,6 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // NovaFitAcademia, PulseFitAcademia, FlexFitAcademia and
         // PeakFitAcademia fitness-equipment agents name Linux, but none
         // of them runs a desktop download.
-        "novafitacademia",
         "pulsefitacademia",
         "flexfitacademia",
         "peakfitacademia",
