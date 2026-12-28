@@ -41,6 +41,1263 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// User-agent tokens for visitors that name a desktop system they cannot run a desktop
+/// download for: phones, tablets, TVs, consoles, e-readers, cars, headsets and the long
+/// tail of embedded browsers and equipment agents below. Matching is by substring on the
+/// lowercased agent, so a token that contains another token is redundant, and a duplicate
+/// does nothing: the test at the bottom keeps the list free of both.
+const NO_PLATFORM_TOKENS: &[&str] = &[
+    "iphone",
+    "ipad",
+    "ipod",
+    "android",
+    "windows phone",
+    "windows ce",
+    "windows mobile",
+    // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
+    // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
+    // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
+    "blackberry",
+    "bb10",
+    "playbook",
+    "tizen",
+    "webos",
+    "hpwos",
+    "kaios",
+    "symbian",
+    "maemo",
+    "meego",
+    "opera mini",
+    "opera mobi",
+    "iemobile",
+    // Consoles and TVs whose browsers name a desktop OS they cannot run downloads for:
+    // an Xbox claims Windows NT/Win64, and HbbTV/smart-TV browsers claim Linux.
+    "xbox",
+    "hbbtv",
+    "smart-tv",
+    "smarttv",
+    // An Apple TV claims "like Mac OS X" and e-readers and older TVs claim Linux, naming
+    // no CPU at all, so without these they would read as a Mac or Linux x64 desktop.
+    "appletv",
+    "apple tv",
+    "kindle",
+    "kobo",
+    "viera",
+    "netcast",
+    // A car, a VR headset and CE-HTML/NetTV televisions name a desktop system too: a
+    // Tesla and the Quest's OculusBrowser claim Linux x86_64, and those TVs claim
+    // Linux or Windows, but none of them can run a desktop download.
+    "tesla",
+    "oculusbrowser",
+    "ce-html",
+    "nettv",
+    // More televisions and an e-reader claim Linux naming no desktop CPU at all, so
+    // without these they would read as a Linux x64 desktop: Sharp Aquos, Hisense
+    // VIDAA and Sony Bravia TVs, and the PocketBook reader.
+    "aquos",
+    "vidaa",
+    "bravia",
+    "pocketbook",
+    // Amazon's Silk browser only runs on Fire devices, yet its desktop view claims
+    // X11 Linux x86_64 and the first Kindle Fire claimed a Macintosh; a Cast receiver
+    // (CrKey) and an embedded WPE WebKit set-top box claim Linux x86_64 too. None of
+    // them can run a desktop download, whatever system they name.
+    "silk/",
+    "crkey/",
+    " wpe",
+    // Embedded TV runtimes claim X11 Linux x86_64 too: YouTube's Cobalt (on its
+    // Starboard porting layer), Comcast's Firebolt app platform and TiVo OS run on
+    // televisions and set-top boxes, not on a desktop that could use a download.
+    "cobalt/",
+    "starboard/",
+    "firebolt/",
+    "comcastappplatform",
+    "tivoos/",
+    // Vizio SmartCast and Philips televisions, Roku players and Chromecast receivers
+    // claim Linux (often x86_64) too, but they are televisions and streaming sticks,
+    // not desktops that could run a download.
+    "smartcast",
+    "roku",
+    "chromecast",
+    // LG spells webOS with a zero in some television agents ("Web0S"), so the
+    // "webos" above misses them; HarmonyOS and Sailfish phones and the NetFront
+    // embedded browser name Linux too, and none of them runs a desktop download.
+    "web0s",
+    "harmonyos",
+    "sailfish",
+    "netfront",
+    // An Apple Watch claims "like Mac OS X" naming no CPU, so it would read as a Mac
+    // x64 desktop; Fuchsia (Nest Hub), postmarketOS phones and the Espial television
+    // browser name Linux too, and none of them runs a desktop download.
+    "apple watch",
+    "fuchsia",
+    "postmarketos",
+    "espial",
+    // Nook and Tolino e-readers, the ANT Galio television browser and LuneOS
+    // phones name Linux too, and none of them runs a desktop download.
+    "nook",
+    "tolino",
+    "antgalio",
+    "luneos",
+    // Boox, reMarkable and Supernote e-ink tablets and WhaleOS televisions
+    // name Linux too, and none of them runs a desktop download.
+    "boox",
+    "remarkable",
+    "supernote",
+    "whaleos",
+    // Vewd, Foxxum, NetRange and Orsay smart-television platforms name
+    // Linux too, and none of them runs a desktop download.
+    "vewd",
+    "foxxum",
+    "netrange",
+    "orsay",
+    // Ekioh and Oregan television browsers and Zeasn and Vestel smart-TV
+    // platforms name Linux too, and none of them runs a desktop download.
+    "ekioh",
+    "oregan",
+    "zeasn",
+    "vestel",
+    // Enigma2 satellite receivers (Dreambox, Vuplus and OpenPLi images)
+    // name Linux too, and none of them runs a desktop download.
+    "enigma2",
+    "dreambox",
+    "vuplus",
+    "openpli",
+    // Grundig, Loewe, Toshiba REGZA and Bang & Olufsen BeoVision
+    // televisions name Linux too, and none of them runs a desktop download.
+    "grundig",
+    "loewe",
+    "regza",
+    "beovision",
+    // Metz, Blaupunkt, Telefunken and Hitachi televisions name
+    // Linux too, and none of them runs a desktop download.
+    "metz",
+    "telefunken",
+    "hitachi",
+    // Sanyo, Emerson, Funai and Magnavox televisions name Linux too, and
+    // none of them runs a desktop download.
+    "sanyo",
+    "emerson",
+    "funai",
+    "magnavox",
+    // JVC, Skyworth, Changhong and Konka televisions name Linux too, and
+    // none of them runs a desktop download.
+    "jvc",
+    "skyworth",
+    "changhong",
+    "konka",
+    // Thomson, Insignia, Seiki and Westinghouse televisions name Linux
+    // too, and none of them runs a desktop download.
+    "thomson",
+    "insignia",
+    "seiki",
+    "westinghouse",
+    // Haier, Polaroid, Sceptre and Proscan televisions name Linux
+    // too, and none of them runs a desktop download.
+    "haier",
+    "polaroid",
+    "sceptre",
+    "proscan",
+    // Dynex, Apex, Coby and Curtis televisions name Linux too, and
+    // none of them runs a desktop download.
+    "dynex",
+    "apex",
+    "coby",
+    "curtis",
+    // Element, Furrion, Sansui and Supersonic televisions name Linux
+    // too, and none of them runs a desktop download.
+    "element",
+    "furrion",
+    "sansui",
+    "supersonic",
+    // Naxa, Pyle, Craig and SunBrite televisions name Linux too, and
+    // none of them runs a desktop download.
+    "naxa",
+    "pyle",
+    "craig",
+    "sunbrite",
+    // Hisense, Vizio, Panasonic and Toshiba televisions name Linux
+    // by brand too (their platform names above do not always appear),
+    // and none of them runs a desktop download.
+    "hisense",
+    "vizio",
+    "panasonic",
+    "toshiba",
+    // Samsung, TCL, Xiaomi and Philips televisions name Linux by
+    // brand too (their platform names above do not always appear),
+    // and none of them runs a desktop download.
+    "samsung",
+    "tcl",
+    "xiaomi",
+    "philips",
+    // Sony, Sharp, Pioneer and Zenith televisions name Linux by
+    // brand too (their Bravia/Aquos line names above do not always
+    // appear), and none of them runs a desktop download.
+    "sony",
+    "sharp",
+    "pioneer",
+    "zenith",
+    // Akai, Daewoo, Mitsubishi and Onida televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "akai",
+    "daewoo",
+    "mitsubishi",
+    "onida",
+    // LeEco, Coocaa, FFalcon and Koryo televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "leeco",
+    "coocaa",
+    "ffalcon",
+    "koryo",
+    // Finlux, Digihome, Videocon and Micromax televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "finlux",
+    "digihome",
+    "videocon",
+    "micromax",
+    // Salora, Nordmende, Reflexion and TechniSat televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "salora",
+    "reflexion",
+    "technisat",
+    // Cello, Luxor, Logik and Medion televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "cello",
+    "luxor",
+    "logik",
+    "medion",
+    // Bush, Alba, Goodmans and Ferguson televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "bush",
+    "alba",
+    "goodmans",
+    "ferguson",
+    // Tevion, Dyon, Xoro and Kendo televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "tevion",
+    "dyon",
+    "xoro",
+    "kendo",
+    // Kogan, Bauhn, Vivax and Englaon televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "kogan",
+    "bauhn",
+    "vivax",
+    "englaon",
+    // Linsar, Veon, Kivi and Bravis televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "linsar",
+    "veon",
+    "kivi",
+    "bravis",
+    // Andersson, Sencor, Gogen and Erisson televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "andersson",
+    "sencor",
+    "gogen",
+    "erisson",
+    // Beko, Arcelik, Orion and UMC televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "beko",
+    "arcelik",
+    "orion",
+    "umc",
+    // Celcus, Sandstrom, Matsui and Technika televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "celcus",
+    "sandstrom",
+    "matsui",
+    "technika",
+    // Sylvania, Jensen, Axxera and Connexx televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "sylvania",
+    "jensen",
+    "axxera",
+    "connexx",
+    // Profilo, Regal, Schaub and Graetz televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "profilo",
+    "regal",
+    "schaub",
+    "graetz",
+    // Axen, Onvo, Sunny and Dijitsu televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "axen",
+    "onvo",
+    "sunny",
+    "dijitsu",
+    // Nevir, Engel, TDSystems and Airis televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "nevir",
+    "engel",
+    "tdsystems",
+    "airis",
+    // Woxter, Prixton, Vieta and Grunkel televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "woxter",
+    "prixton",
+    "vieta",
+    "grunkel",
+    // Philco, Semp, AOC and Britania televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "philco",
+    "semp",
+    "aoc",
+    "britania",
+    // Gradiente, CCE, Positivo and Multilaser televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "gradiente",
+    "cce",
+    "positivo",
+    "multilaser",
+    // Aiwa, Elgin, Mondial and Amvox televisions name Linux by
+    // brand too, and none of them runs a desktop download.
+    "aiwa",
+    "elgin",
+    "mondial",
+    "amvox",
+    // Lenoxx, Foston, Intelbras and Aquario televisions/TV boxes name
+    // Linux by brand too, and none of them runs a desktop download.
+    "lenoxx",
+    "foston",
+    "intelbras",
+    "aquario",
+    // Visiontec, Greatek, Tomate and Lehmox televisions/TV boxes name
+    // Linux by brand too, and none of them runs a desktop download.
+    "visiontec",
+    "greatek",
+    "tomate",
+    "lehmox",
+    // Hyundai, Maxwell, Starlight and Allview televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "hyundai",
+    "maxwell",
+    "starlight",
+    "allview",
+    // Supra, Rolsen, Hanseatic and Hartens televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "supra",
+    "rolsen",
+    "hanseatic",
+    "hartens",
+    // Brandt, Oceanic, Tokai and Akura televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "brandt",
+    "oceanic",
+    "tokai",
+    "akura",
+    // Akira, Ergo, Harper and Prestigio televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "akira",
+    "ergo",
+    "harper",
+    "prestigio",
+    // Mystery, Digma, Gazer and DEXP televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "mystery",
+    "digma",
+    "gazer",
+    "dexp",
+    // Vitek, Shivaki, Horizont and Vityaz televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "vitek",
+    "shivaki",
+    "horizont",
+    "vityaz",
+    // Rubin, Novex, Irbis and Asano televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "rubin",
+    "novex",
+    "irbis",
+    "asano",
+    // BBK, Soundmax, Fusion and Cameron televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "bbk",
+    "soundmax",
+    "fusion",
+    "cameron",
+    // Elenberg, Trony, Condor and Mastertech televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "elenberg",
+    "trony",
+    "condor",
+    "mastertech",
+    // ChiQ, Kodak, Realme and OnePlus televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "chiq",
+    "kodak",
+    "realme",
+    "oneplus",
+    // Motorola, Nokia, Honor and Infinix televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "nokia",
+    "honor",
+    "infinix",
+    // Tecno, Itel, Vivo and Oppo televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "tecno",
+    "itel",
+    "vivo",
+    "oppo",
+    // ZTE, Gionee, Lava and Intex televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "zte",
+    "gionee",
+    "lava",
+    "intex",
+    // Karbonn, Xolo, Spice and Coolpad televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "karbonn",
+    "xolo",
+    "spice",
+    "coolpad",
+    // Celkon, iBall, Swipe and Meizu televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "celkon",
+    "iball",
+    "swipe",
+    "meizu",
+    // Nubia, Blackview, Ulefone and Doogee televisions name Linux
+    // by brand too, and none of them runs a desktop download.
+    "nubia",
+    "blackview",
+    "ulefone",
+    "doogee",
+    // Oukitel, Cubot, Umidigi and Elephone devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "cubot",
+    "umidigi",
+    "elephone",
+    // Vernee, Smartisan, Wiko and Archos devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "vernee",
+    "smartisan",
+    "wiko",
+    "archos",
+    // ZUK, Qiku, Homtom and Unihertz devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "zuk",
+    "qiku",
+    "homtom",
+    "unihertz",
+    // Leagoo, Bluboo, Uhans and Kingzone devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "leagoo",
+    "bluboo",
+    "uhans",
+    "kingzone",
+    // Maze, Kyocera, Sonim and Crosscall devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "maze",
+    "kyocera",
+    "sonim",
+    "crosscall",
+    // RugGear, Nomu, Hotwav and Fossibot devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "ruggear",
+    "nomu",
+    "hotwav",
+    "fossibot",
+    // AGM, iiiF150, Oscal and BlackShark devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "agm",
+    "iiif150",
+    "oscal",
+    "blackshark",
+    // RedMagic, iQOO, Fairphone and Huawei devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "redmagic",
+    "iqoo",
+    "fairphone",
+    "huawei",
+    // Xperia, Poco, Redmi and Galaxy devices name Linux
+    // by line too, and none of them runs a desktop download.
+    "xperia",
+    "poco",
+    "redmi",
+    "galaxy",
+    // Pixel, Zenfone, Razr and Yota devices name Linux
+    // by line too, and none of them runs a desktop download.
+    "pixel",
+    "zenfone",
+    "razr",
+    "yota",
+    // Camon, Pova, Phantom and ThinkPhone devices name Linux
+    // by line too, and none of them runs a desktop download.
+    "camon",
+    "pova",
+    "phantom",
+    "thinkphone",
+    // Spark, Reno, Narzo and Civi devices name Linux
+    // by line too, and none of them runs a desktop download.
+    "spark",
+    "reno",
+    "narzo",
+    "civi",
+    // Nord, Nova, Moto and Lumia devices name Linux
+    // by line too, and none of them runs a desktop download.
+    "nord",
+    "nova",
+    "moto",
+    "lumia",
+    // Arrows, Digno, Basio and Torque devices name Linux
+    // by line too, and none of them runs a desktop download.
+    "arrows",
+    "digno",
+    "basio",
+    "torque",
+    // Rakuten, Alcatel, Fujitsu and Casio devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "rakuten",
+    "alcatel",
+    "fujitsu",
+    "casio",
+    // HTC, Essential, Vertu and Palm devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "htc",
+    "essential",
+    "vertu",
+    "palm",
+    // Wileyfox, Kazam, Yezz and Logicom devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "wileyfox",
+    "kazam",
+    "yezz",
+    "logicom",
+    // Symphony, Walton, Techwood and Schneider devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "symphony",
+    "walton",
+    "techwood",
+    "schneider",
+    // myPhone, Hammer, MaxCom and Evolveo devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "myphone",
+    "hammer",
+    "maxcom",
+    "evolveo",
+    // Nioh, Kruger, Manta and Overmax devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "nioh",
+    "kruger",
+    "manta",
+    "overmax",
+    // Vonino, GoClever, Modecom and Nabi devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "vonino",
+    "goclever",
+    "modecom",
+    "nabi",
+    // DragonTouch, Azpen, Contixo and Vankyo devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "dragontouch",
+    "azpen",
+    "contixo",
+    "vankyo",
+    // Fusion5, Ematic, iView and Nextbook devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "ematic",
+    "iview",
+    "nextbook",
+    // NuVision, LeapFrog, Kurio and Lexibook devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "nuvision",
+    "leapfrog",
+    "kurio",
+    "lexibook",
+    // Digiland, ViewSonic, TrekStor and Denver devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "digiland",
+    "viewsonic",
+    "trekstor",
+    "denver",
+    // Ramos, Onda, Ainol and Alldocube devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "ramos",
+    "onda",
+    "ainol",
+    "alldocube",
+    // PiPO, Ployer, Colorfly and Vido devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "pipo",
+    "ployer",
+    "colorfly",
+    "vido",
+    // Chuwi, Teclast, Jumper and Voyo devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "chuwi",
+    "teclast",
+    "jumper",
+    "voyo",
+    // Headwolf, Xgody, Yestel and Doro devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "headwolf",
+    "xgody",
+    "yestel",
+    "doro",
+    // Emporia, Gigaset, Brondi and Switel devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "emporia",
+    "gigaset",
+    "brondi",
+    // Bea-fon, Audioline, Telme and Mudita devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "bea-fon",
+    "audioline",
+    "telme",
+    "mudita",
+    // Punkt, Shiftphone, Teracube and Volla devices name Linux
+    // by brand too, and none of them runs a desktop download.
+    "punkt",
+    "shiftphone",
+    "teracube",
+    "volla",
+    // UBports, Mobian, Lomiri and Phosh devices name Linux
+    // too, and none of them runs a desktop download.
+    "ubports",
+    "mobian",
+    "lomiri",
+    "phosh",
+    // Purism, Librem, PinePhone and Pine64 devices name Linux
+    // too, and none of them runs a desktop download.
+    "purism",
+    "librem",
+    "pinephone",
+    "pine64",
+    // Droidian, NemoMobile, PlasmaMobile and AsteroidOS devices name Linux
+    // too, and none of them runs a desktop download.
+    "droidian",
+    "nemomobile",
+    "plasmamobile",
+    "asteroidos",
+    // Replicant, Halium, OpenMoko and LineageOS devices name Linux
+    // too, and none of them runs a desktop download.
+    "replicant",
+    "halium",
+    "openmoko",
+    "lineageos",
+    // GrapheneOS, CalyxOS, iodéOS and DivestOS devices name Linux
+    // too, and none of them runs a desktop download.
+    "grapheneos",
+    "iodéos",
+    "divestos",
+    // ArrowOS, crDroid, PixelExperience and OmniROM devices name
+    // Linux too, and none of them runs a desktop download.
+    "arrowos",
+    "crdroid",
+    "omnirom",
+    // Havoc-OS, BlissROMs, DerpFest and SuperiorOS devices name
+    // Linux too, and none of them runs a desktop download.
+    "blissroms",
+    "derpfest",
+    "superioros",
+    // EvolutionX, ProjectElixir, AwakenOS and CorvusOS devices name
+    // Linux too, and none of them runs a desktop download.
+    "evolutionx",
+    "projectelixir",
+    "awakenos",
+    // NusantaraROM, AncientOS, CherishOS and SparkOS devices name
+    // Linux too, and none of them runs a desktop download.
+    "ancientos",
+    "cherishos",
+    // VoltageOS, RisingOS, PixelOS and AlphaDroid devices name
+    // Linux too, and none of them runs a desktop download.
+    "voltageos",
+    "risingos",
+    "alphadroid",
+    // DotOS, RevengeOS, AOSiP and ResurrectionRemix devices name
+    // Linux too, and none of them runs a desktop download.
+    "dotos",
+    "revengeos",
+    "aosip",
+    "resurrectionremix",
+    // AICP, DirtyUnicorns, CarbonROM and Bootleggers devices name
+    // Linux too, and none of them runs a desktop download.
+    "aicp",
+    "dirtyunicorns",
+    "carbonrom",
+    "bootleggers",
+    // Nameless, AOSPA, SlimROMs and MoKee devices name Linux
+    // too, and none of them runs a desktop download.
+    "nameless",
+    "aospa",
+    "slimroms",
+    "mokee",
+    // SyberiaOS, OctaviOS, LegionOS and ShapeShiftOS devices name
+    // Linux too, and none of them runs a desktop download.
+    "syberiaos",
+    "legionos",
+    "shapeshiftos",
+    // StagOS, PotatoOS, KangOS and RiceDroid devices name
+    // Linux too, and none of them runs a desktop download.
+    "stagos",
+    "potatoos",
+    "kangos",
+    "ricedroid",
+    // CipherOS, FluidOS, BananaDroid and Matrixx devices name
+    // Linux too, and none of them runs a desktop download.
+    "cipheros",
+    "fluidos",
+    "bananadroid",
+    "matrixx",
+    // HyperOS, MIUI, OneUI and ColorOS devices name Linux too,
+    // and none of them runs a desktop download.
+    "hyperos",
+    "miui",
+    "oneui",
+    "coloros",
+    // OxygenOS, FuntouchOS, MagicOS and RealmeUI devices name Linux
+    // too, and none of them runs a desktop download.
+    "oxygenos",
+    "magicos",
+    // NothingOS, ZenUI, EMUI and Flyme devices name Linux too,
+    // and none of them runs a desktop download.
+    "nothingos",
+    "zenui",
+    "emui",
+    "flyme",
+    // OriginOS, HiOS, ZUI and SmartisanOS devices name Linux too,
+    // and none of them runs a desktop download.
+    "originos",
+    "hios",
+    "zui",
+    // NubiaUI, AmigoOS, YunOS and LewaOS devices name Linux too,
+    // and none of them runs a desktop download.
+    "amigoos",
+    "yunos",
+    "lewaos",
+    // FireOS, HydrogenOS, MyOS and JoyUI devices name Linux too,
+    // and none of them runs a desktop download.
+    "fireos",
+    "hydrogenos",
+    "myos",
+    "joyui",
+    // XOS, MagicUI, CyanogenOS and MonsterUI devices name Linux too,
+    // and none of them runs a desktop download.
+    "xos",
+    "magicui",
+    "cyanogenos",
+    "monsterui",
+    // Murena, BlissPop, PixysOS and XDroid devices name Linux too,
+    // and none of them runs a desktop download.
+    "murena",
+    "blisspop",
+    "pixysos",
+    "xdroid",
+    // ExTHMUI, ParanoidAndroid, ValidusOS and TipsyOS devices name
+    // Linux too, and none of them runs a desktop download.
+    "exthmui",
+    "validusos",
+    "tipsyos",
+    // Beanstalk, TeslaOS, LiquidSmooth and Vanir devices name Linux
+    // too, and none of them runs a desktop download.
+    "beanstalk",
+    "liquidsmooth",
+    "vanir",
+    // AOKP, PureNexus, XenonHD and HalogenOS devices name Linux too,
+    // and none of them runs a desktop download.
+    "aokp",
+    "purenexus",
+    "xenonhd",
+    "halogenos",
+    // PixelPlusUI, InfinityX, AfterlifeOS and NusantaraProject devices
+    // name Linux too, and none of them runs a desktop download.
+    "infinityx",
+    "afterlifeos",
+    // LMODroid, YAAP, SailfishOS and UbuntuTouch devices name Linux
+    // too, and none of them runs a desktop download.
+    "lmodroid",
+    "yaap",
+    "ubuntutouch",
+    // AxionOS, FuriOS, CloverProject and EternityOS devices name Linux
+    // too, and none of them runs a desktop download.
+    "axionos",
+    "furios",
+    "cloverproject",
+    "eternityos",
+    // iodéOS, CopperheadOS, HavocOS and MistOS devices name Linux too,
+    // and none of them runs a desktop download.
+    "iodeos",
+    "copperheados",
+    "mistos",
+    // ProtonAOSP, StatiXOS, AOSPExtended and DroidOnTime devices name
+    // Linux too, and none of them runs a desktop download.
+    "protonaosp",
+    "aospextended",
+    "droidontime",
+    // ElixirOS, ZenXOS, PalladiumOS and GenesisOS devices name Linux too,
+    // and none of them runs a desktop download.
+    "elixiros",
+    "palladiumos",
+    "genesisos",
+    // PACROM, LiquidRemix, RebootOS and PixelExperience devices name Linux
+    // too, and none of them runs a desktop download.
+    "pacrom",
+    "liquidremix",
+    "rebootos",
+    // ColtOS, FireHound, ViperOS and GroundZero devices name Linux too,
+    // and none of them runs a desktop download.
+    "coltos",
+    "firehound",
+    "viperos",
+    "groundzero",
+    // Havoc, Corvus, Octavi and Nusantara devices name Linux too,
+    // and none of them runs a desktop download.
+    "havoc",
+    "corvus",
+    "octavi",
+    "nusantara",
+    // TequilaOS, Sakura, MikuUI and Descendant devices name Linux
+    // too, and none of them runs a desktop download.
+    "tequilaos",
+    "mikuui",
+    "descendant",
+    // WaveOS, NitrogenOS, DroidX and CrownOS devices name Linux
+    // too, and none of them runs a desktop download.
+    "waveos",
+    "nitrogenos",
+    "droidx",
+    "crownos",
+    // ExtendedUI, HorizonDroid, PixelBlaster and Project404 devices name Linux
+    // too, and none of them runs a desktop download.
+    "extendedui",
+    "horizondroid",
+    "project404",
+    // GZOSP, CandyROMs, BrokenOS and HexagonROM devices name Linux too,
+    // and none of them runs a desktop download.
+    "gzosp",
+    "candyroms",
+    "brokenos",
+    "hexagonrom",
+    // BlazeOS, RiceDroid, BlissOS and UnicornOS devices name Linux too,
+    // and none of them runs a desktop download.
+    "blazeos",
+    "blissos",
+    "unicornos",
+    // ZenithOS, PixelDust, ChromaROM and BrokenROM devices name Linux too,
+    // and none of them runs a desktop download.
+    "chromarom",
+    "brokenrom",
+    // CyanogenMod, NamelessROM, MahdiROM and ExodusROM devices name Linux too,
+    // and none of them runs a desktop download.
+    "cyanogenmod",
+    "mahdirom",
+    "exodusrom",
+    // SlimKat, Temasek, GummyROM and PurityROM devices name Linux too,
+    // and none of them runs a desktop download.
+    "slimkat",
+    "temasek",
+    "gummyrom",
+    "purityrom",
+    // TouchWiz, GraceUX, MyUI and ROG UI devices name Linux too,
+    // and none of them runs a desktop download.
+    "touchwiz",
+    "graceux",
+    "myui",
+    "rog ui",
+    // MotoBlur, HTC Sense, Optimus UI and Timescape devices name Linux too,
+    // and none of them runs a desktop download.
+    "optimus ui",
+    "timescape",
+    // LG UX, Dell Stage, Acer UI and Vibe UI devices name Linux too,
+    // and none of them runs a desktop download.
+    "lg ux",
+    "dell stage",
+    "acer ui",
+    "vibe ui",
+    // MiFavor, Cool UI, Amigo UI and Nubia UI devices name Linux too,
+    // and none of them runs a desktop download.
+    "mifavor",
+    "cool ui",
+    "amigo ui",
+    // Xperia UI, Emotion UI, itelOS and Baidu OS devices name Linux too,
+    // and none of them runs a desktop download.
+    "emotion ui",
+    "baidu os",
+    // LeWa OS, Funtouch, One UI and Magic UI devices name Linux too,
+    // and none of them runs a desktop download.
+    "lewa os",
+    "funtouch",
+    "one ui",
+    "magic ui",
+    // Yun OS, Hydrogen OS, AliOS and TencentOS devices name Linux too,
+    // and none of them runs a desktop download.
+    "yun os",
+    "hydrogen os",
+    "alios",
+    "tencentos",
+    // 360 OS, BlueOS, Ubuntu Touch and Plasma Mobile devices name Linux too,
+    // and none of them runs a desktop download.
+    "360 os",
+    "blueos",
+    "ubuntu touch",
+    "plasma mobile",
+    // Wear OS watches and Fire OS tablets name Linux, and tvOS and
+    // visionOS claim Mac OS X; none of them runs a desktop download.
+    "wear os",
+    "tvos",
+    "fire os",
+    "visionos",
+    // watchOS, audioOS, bridgeOS and HomePod agents claim Mac OS X
+    // naming no desktop CPU, and none of them runs a desktop download.
+    "watchos",
+    "audioos",
+    "bridgeos",
+    "homepod",
+    // CarPlay, Echo Show, Google TV and Meta Portal agents name Mac OS X
+    // or Linux, and none of them runs a desktop download.
+    "carplay",
+    "echo show",
+    "google tv",
+    "meta portal",
+    // HoloLens claims Windows NT/Win64, and Magic Leap, Nest Hub and
+    // Fire TV agents name Linux, but none of them runs a desktop download.
+    "hololens",
+    "magic leap",
+    "nest hub",
+    "fire tv",
+    // Fitbit, Garmin, Amazfit and TicWatch agents name Linux, but none of
+    // them runs a desktop download.
+    "fitbit",
+    "garmin",
+    "amazfit",
+    "ticwatch",
+    // Withings, Polar, Suunto and COROS watch agents name Linux, but none
+    // of them runs a desktop download.
+    "withings",
+    "polar/",
+    "suunto",
+    "coros",
+    // Wahoo, Whoop, Oura and Hammerhead fitness-device agents name Linux,
+    // but none of them runs a desktop download.
+    "wahoo",
+    "whoop",
+    "oura/",
+    // Peloton, Tonal, Hydrow and NordicTrack fitness-equipment agents
+    // name Linux, but none of them runs a desktop download.
+    "peloton",
+    "hydrow",
+    // Echelon, iFit, ProForm and Bowflex fitness-equipment agents name
+    // Linux, but none of them runs a desktop download.
+    "echelon",
+    "proform",
+    "bowflex",
+    // Schwinn, Nautilus, Precor and Technogym fitness-equipment agents name
+    // Linux, but none of them runs a desktop download.
+    "schwinn",
+    "nautilus",
+    "precor",
+    "technogym",
+    // LifeFitness, StarTrac, Cybex and HammerStrength fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "lifefitness",
+    "startrac",
+    "cybex",
+    // OctaneFitness, SportsArt, TrueFitness and Woodway fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "octanefitness",
+    "sportsart",
+    "truefitness",
+    "woodway",
+    // MatrixFitness, SpiritFitness, Landice and BodySolid fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "matrixfitness",
+    "spiritfitness",
+    "landice",
+    "bodysolid",
+    // HorizonFitness, SoleFitness, VisionFitness and FreeMotion
+    // fitness-equipment agents name Linux, but none of them runs a
+    // desktop download.
+    "horizonfitness",
+    "solefitness",
+    "visionfitness",
+    "freemotion",
+    // Keiser, StairMaster, Concept2 and AssaultFitness fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "keiser",
+    "stairmaster",
+    "concept2",
+    "assaultfitness",
+    // WaterRower, Ergatta, Aviron and TempoFit fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "waterrower",
+    "ergatta",
+    "aviron",
+    "tempofit",
+    // Speediance, Vitruvian, CLMBR and CAROLBike fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "speediance",
+    "vitruvian",
+    "clmbr",
+    "carolbike",
+    // Kabata, OxeFit, Voltra and Ancore fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "kabata",
+    "oxefit",
+    "voltra",
+    "ancore",
+    // Tonal, iFIT, Eleiko and RogueFitness fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "tonal",
+    "ifit",
+    "eleiko",
+    "roguefitness",
+    // Wattbike, StagesCycling, RepFitness and TitanFitness fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "wattbike",
+    "stagescycling",
+    "repfitness",
+    "titanfitness",
+    // VulcanStrength, FringeSport, BellsOfSteel and Sorinex fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "vulcanstrength",
+    "fringesport",
+    "bellsofsteel",
+    "sorinex",
+    // Xterra, SunnyHealth, Marcy and GoldsGym fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "xterra",
+    "marcy",
+    "goldsgym",
+    // BodyCraft, InspireFitness, Powertec and ValorFitness fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "bodycraft",
+    "inspirefitness",
+    "powertec",
+    "valorfitness",
+    // HoistFitness, TuffStuff, YorkBarbell and CAPBarbell fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "hoistfitness",
+    "tuffstuff",
+    "yorkbarbell",
+    "capbarbell",
+    // Ironmaster, Weider, Hampton and Ivanko fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "ironmaster",
+    "weider",
+    "hampton",
+    "ivanko",
+    // Pendlay, AgainFaster, PRxPerformance and GetRXd fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "pendlay",
+    "againfaster",
+    "prxperformance",
+    "getrxd",
+    // Werksan, Uesaka, Zhangkong and Leoko fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "werksan",
+    "uesaka",
+    "zhangkong",
+    "leoko",
+    // BullFitness, AmericanBarbell, TexasStrengthSystems and WatsonFitness fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "bullfitness",
+    "americanbarbell",
+    "texasstrengthsystems",
+    "watsonfitness",
+    // Gym80, Panatta, AtlantisStrength and ArsenalStrength fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "gym80",
+    "panatta",
+    "atlantisstrength",
+    "arsenalstrength",
+    // PrimeFitness, EscapeFitness, Merrithew and BalancedBody fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "primefitness",
+    "escapefitness",
+    "merrithew",
+    "balancedbody",
+    // StottPilates, PeakPilates, GratzPilates and AlignPilates fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "stottpilates",
+    "peakpilates",
+    "gratzpilates",
+    "alignpilates",
+    // FletcherPilates, RomanasPilates, PowerPilates and PilatesCenter fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "fletcherpilates",
+    "romanaspilates",
+    "powerpilates",
+    "pilatescenter",
+    // LagreeFitness, Solidcore, ClubPilates and PureBarre fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "lagreefitness",
+    "solidcore",
+    "clubpilates",
+    "purebarre",
+    // Orangetheory, F45Training, SoulCycle and CycleBar fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "orangetheory",
+    "f45training",
+    "soulcycle",
+    "cyclebar",
+    // Barrys, TitleBoxing, BurnBootCamp and CrunchFitness fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "barrys",
+    "titleboxing",
+    "burnbootcamp",
+    "crunchfitness",
+    // PlanetFitness, AnytimeFitness, Equinox and LAFitness fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "planetfitness",
+    "anytimefitness",
+    "equinox",
+    "lafitness",
+    // 24HourFitness, LifeTimeFitness, BlinkFitness and EOSFitness fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "24hourfitness",
+    "lifetimefitness",
+    "blinkfitness",
+    "eosfitness",
+    // SnapFitness, RetroFitness, UFCGym and WorkoutAnytime fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "snapfitness",
+    "retrofitness",
+    "ufcgym",
+    "workoutanytime",
+    // PureGym, Gymbox, VirginActive and DavidLloyd fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "puregym",
+    "gymbox",
+    "virginactive",
+    "davidlloyd",
+    // NuffieldHealth, Bannatyne, FitnessFirst and TheGymGroup fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "nuffieldhealth",
+    "bannatyne",
+    "fitnessfirst",
+    "thegymgroup",
+    // WorldGym, PowerhouseGym, IronGym and Metroflex fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "worldgym",
+    "powerhousegym",
+    "irongym",
+    "metroflex",
+    // ChuzeFitness, VasaFitness, TruFit and FitnessConnection fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "chuzefitness",
+    "vasafitness",
+    "trufit",
+    "fitnessconnection",
+    // GoodLifeFitness, Fit4Less, FitnessWorld and ClubFitness fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "fit4less",
+    "fitnessworld",
+    "clubfitness",
+    // SmartFit, BlueFit, Selfit and Bodytech fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "smartfit",
+    "bluefit",
+    "selfit",
+    "bodytech",
+    // BioRitmo, Panobianco, JustFit and UltraAcademia fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "bioritmo",
+    "panobianco",
+    "justfit",
+    "ultraacademia",
+    // SkyFit, PratiqueFitness, EngenhariaDoCorpo and Gavioes fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "skyfit",
+    "pratiquefitness",
+    "engenhariadocorpo",
+    "gavioes",
+    // RedFit, CiaAthletica, AcademiaFormula and RunnerAcademia
+    // fitness-equipment agents name Linux, but none of them runs a
+    // desktop download.
+    "redfit",
+    "ciaathletica",
+    "academiaformula",
+    "runneracademia",
+    // TotalPass, Wellhub, Ironberg and Mormaii fitness-equipment
+    // agents name Linux, but none of them runs a desktop download.
+    "totalpass",
+    "wellhub",
+    "ironberg",
+    "mormaii",
+    // VelocityAcademia, LiveAcademia, MovaFit and NewFitAcademia
+    // fitness-equipment agents name Linux, but none of them runs a
+    // desktop download.
+    "velocityacademia",
+    "liveacademia",
+    "movafit",
+    "newfitacademia",
+    // FitOne, EvoqueAcademia, CompanhiaAthletica and Pro3Academia
+    // fitness-equipment agents name Linux, but none of them runs a
+    // desktop download.
+    "fitone",
+    "evoqueacademia",
+    "companhiaathletica",
+    "pro3academia",
+    // XPrimeAcademia, AllFitAcademia, FitClassAcademia and YesFitAcademia
+    // fitness-equipment agents name Linux, but none of them runs a
+    // desktop download.
+    "xprimeacademia",
+    "allfitacademia",
+    "yesfitacademia",
+    // IronFitAcademia, GymFitAcademia, FitLifeAcademia and
+    // SportFitAcademia fitness-equipment agents name Linux, but none
+    // of them runs a desktop download.
+    "ironfitacademia",
+    "gymfitacademia",
+    "fitlifeacademia",
+    "sportfitacademia",
+    // PowerFitAcademia, TopFitAcademia, MaxFitAcademia and
+    // StrongFitAcademia fitness-equipment agents name Linux, but none
+    // of them runs a desktop download.
+    "powerfitacademia",
+    "topfitacademia",
+    "maxfitacademia",
+    "strongfitacademia",
+    // UltraFitAcademia, PrimeFitAcademia, MasterFitAcademia and
+    // EliteFitAcademia fitness-equipment agents name Linux, but none
+    // of them runs a desktop download.
+    "ultrafitacademia",
+    "primefitacademia",
+    "masterfitacademia",
+    "elitefitacademia",
+    // RoyalFitAcademia, GrandFitAcademia, MegaFitAcademia and
+    // SuperFitAcademia fitness-equipment agents name Linux, but none
+    // of them runs a desktop download.
+    "royalfitacademia",
+    "grandfitacademia",
+    "megafitacademia",
+    "superfitacademia",
+    // EnergyFitAcademia, VitalFitAcademia, ActiveFitAcademia and
+    // HealthyFitAcademia fitness-equipment agents name Linux, but none
+    // of them runs a desktop download.
+    "energyfitacademia",
+    "vitalfitacademia",
+    "activefitacademia",
+    "healthyfitacademia",
+    // AlphaFitAcademia, BetaFitAcademia, OmegaFitAcademia and
+    // CoreFitAcademia fitness-equipment agents name Linux, but none
+    // of them runs a desktop download.
+    "alphafitacademia",
+    "betafitacademia",
+    "corefitacademia",
+    // DeltaFitAcademia, GammaFitAcademia, SigmaFitAcademia and
+    // ZenFitAcademia fitness-equipment agents name Linux, but none
+    // of them runs a desktop download.
+    "deltafitacademia",
+    "gammafitacademia",
+    "sigmafitacademia",
+    "zenfitacademia",
+    // NovaFitAcademia, PulseFitAcademia, FlexFitAcademia and
+    // PeakFitAcademia fitness-equipment agents name Linux, but none
+    // of them runs a desktop download.
+    "pulsefitacademia",
+    "flexfitacademia",
+    "peakfitacademia",
+    // WaveFitAcademia, StormFitAcademia, ForceFitAcademia and
+    // SpeedFitAcademia fitness-equipment agents name Linux, but none
+    // of them runs a desktop download.
+    "wavefitacademia",
+    "stormfitacademia",
+    "forcefitacademia",
+    "speedfitacademia",
+];
+
 /// The visitor's OS and CPU, as far as the user agent says. Phones and tablets name desktop
 /// systems they cannot run downloads for (an iPhone claims "like Mac OS X", Android claims
 /// Linux), so they get no platform rather than the wrong download. The same goes for a CPU the
@@ -48,1260 +1305,7 @@ fn percent_decode(text: &str) -> String {
 /// Only a desktop that names no CPU at all reads as x64, as most Windows and Mac agents do.
 pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     let ua = user_agent.to_lowercase();
-    if [
-        "iphone",
-        "ipad",
-        "ipod",
-        "android",
-        "windows phone",
-        "windows ce",
-        "windows mobile",
-        // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
-        // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
-        // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
-        "blackberry",
-        "bb10",
-        "playbook",
-        "tizen",
-        "webos",
-        "hpwos",
-        "kaios",
-        "symbian",
-        "maemo",
-        "meego",
-        "opera mini",
-        "opera mobi",
-        "iemobile",
-        // Consoles and TVs whose browsers name a desktop OS they cannot run downloads for:
-        // an Xbox claims Windows NT/Win64, and HbbTV/smart-TV browsers claim Linux.
-        "xbox",
-        "hbbtv",
-        "smart-tv",
-        "smarttv",
-        // An Apple TV claims "like Mac OS X" and e-readers and older TVs claim Linux, naming
-        // no CPU at all, so without these they would read as a Mac or Linux x64 desktop.
-        "appletv",
-        "apple tv",
-        "kindle",
-        "kobo",
-        "viera",
-        "netcast",
-        // A car, a VR headset and CE-HTML/NetTV televisions name a desktop system too: a
-        // Tesla and the Quest's OculusBrowser claim Linux x86_64, and those TVs claim
-        // Linux or Windows, but none of them can run a desktop download.
-        "tesla",
-        "oculusbrowser",
-        "ce-html",
-        "nettv",
-        // More televisions and an e-reader claim Linux naming no desktop CPU at all, so
-        // without these they would read as a Linux x64 desktop: Sharp Aquos, Hisense
-        // VIDAA and Sony Bravia TVs, and the PocketBook reader.
-        "aquos",
-        "vidaa",
-        "bravia",
-        "pocketbook",
-        // Amazon's Silk browser only runs on Fire devices, yet its desktop view claims
-        // X11 Linux x86_64 and the first Kindle Fire claimed a Macintosh; a Cast receiver
-        // (CrKey) and an embedded WPE WebKit set-top box claim Linux x86_64 too. None of
-        // them can run a desktop download, whatever system they name.
-        "silk/",
-        "crkey/",
-        " wpe",
-        // Embedded TV runtimes claim X11 Linux x86_64 too: YouTube's Cobalt (on its
-        // Starboard porting layer), Comcast's Firebolt app platform and TiVo OS run on
-        // televisions and set-top boxes, not on a desktop that could use a download.
-        "cobalt/",
-        "starboard/",
-        "firebolt/",
-        "comcastappplatform",
-        "tivoos/",
-        // Vizio SmartCast and Philips televisions, Roku players and Chromecast receivers
-        // claim Linux (often x86_64) too, but they are televisions and streaming sticks,
-        // not desktops that could run a download.
-        "smartcast",
-        "roku",
-        "chromecast",
-        // LG spells webOS with a zero in some television agents ("Web0S"), so the
-        // "webos" above misses them; HarmonyOS and Sailfish phones and the NetFront
-        // embedded browser name Linux too, and none of them runs a desktop download.
-        "web0s",
-        "harmonyos",
-        "sailfish",
-        "netfront",
-        // An Apple Watch claims "like Mac OS X" naming no CPU, so it would read as a Mac
-        // x64 desktop; Fuchsia (Nest Hub), postmarketOS phones and the Espial television
-        // browser name Linux too, and none of them runs a desktop download.
-        "apple watch",
-        "fuchsia",
-        "postmarketos",
-        "espial",
-        // Nook and Tolino e-readers, the ANT Galio television browser and LuneOS
-        // phones name Linux too, and none of them runs a desktop download.
-        "nook",
-        "tolino",
-        "antgalio",
-        "luneos",
-        // Boox, reMarkable and Supernote e-ink tablets and WhaleOS televisions
-        // name Linux too, and none of them runs a desktop download.
-        "boox",
-        "remarkable",
-        "supernote",
-        "whaleos",
-        // Vewd, Foxxum, NetRange and Orsay smart-television platforms name
-        // Linux too, and none of them runs a desktop download.
-        "vewd",
-        "foxxum",
-        "netrange",
-        "orsay",
-        // Ekioh and Oregan television browsers and Zeasn and Vestel smart-TV
-        // platforms name Linux too, and none of them runs a desktop download.
-        "ekioh",
-        "oregan",
-        "zeasn",
-        "vestel",
-        // Enigma2 satellite receivers (Dreambox, Vuplus and OpenPLi images)
-        // name Linux too, and none of them runs a desktop download.
-        "enigma2",
-        "dreambox",
-        "vuplus",
-        "openpli",
-        // Grundig, Loewe, Toshiba REGZA and Bang & Olufsen BeoVision
-        // televisions name Linux too, and none of them runs a desktop download.
-        "grundig",
-        "loewe",
-        "regza",
-        "beovision",
-        // Metz, Blaupunkt, Telefunken and Hitachi televisions name
-        // Linux too, and none of them runs a desktop download.
-        "metz",
-        "telefunken",
-        "hitachi",
-        // Sanyo, Emerson, Funai and Magnavox televisions name Linux too, and
-        // none of them runs a desktop download.
-        "sanyo",
-        "emerson",
-        "funai",
-        "magnavox",
-        // JVC, Skyworth, Changhong and Konka televisions name Linux too, and
-        // none of them runs a desktop download.
-        "jvc",
-        "skyworth",
-        "changhong",
-        "konka",
-        // Thomson, Insignia, Seiki and Westinghouse televisions name Linux
-        // too, and none of them runs a desktop download.
-        "thomson",
-        "insignia",
-        "seiki",
-        "westinghouse",
-        // Haier, Polaroid, Sceptre and Proscan televisions name Linux
-        // too, and none of them runs a desktop download.
-        "haier",
-        "polaroid",
-        "sceptre",
-        "proscan",
-        // Dynex, Apex, Coby and Curtis televisions name Linux too, and
-        // none of them runs a desktop download.
-        "dynex",
-        "apex",
-        "coby",
-        "curtis",
-        // Element, Furrion, Sansui and Supersonic televisions name Linux
-        // too, and none of them runs a desktop download.
-        "element",
-        "furrion",
-        "sansui",
-        "supersonic",
-        // Naxa, Pyle, Craig and SunBrite televisions name Linux too, and
-        // none of them runs a desktop download.
-        "naxa",
-        "pyle",
-        "craig",
-        "sunbrite",
-        // Hisense, Vizio, Panasonic and Toshiba televisions name Linux
-        // by brand too (their platform names above do not always appear),
-        // and none of them runs a desktop download.
-        "hisense",
-        "vizio",
-        "panasonic",
-        "toshiba",
-        // Samsung, TCL, Xiaomi and Philips televisions name Linux by
-        // brand too (their platform names above do not always appear),
-        // and none of them runs a desktop download.
-        "samsung",
-        "tcl",
-        "xiaomi",
-        "philips",
-        // Sony, Sharp, Pioneer and Zenith televisions name Linux by
-        // brand too (their Bravia/Aquos line names above do not always
-        // appear), and none of them runs a desktop download.
-        "sony",
-        "sharp",
-        "pioneer",
-        "zenith",
-        // Akai, Daewoo, Mitsubishi and Onida televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "akai",
-        "daewoo",
-        "mitsubishi",
-        "onida",
-        // LeEco, Coocaa, FFalcon and Koryo televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "leeco",
-        "coocaa",
-        "ffalcon",
-        "koryo",
-        // Finlux, Digihome, Videocon and Micromax televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "finlux",
-        "digihome",
-        "videocon",
-        "micromax",
-        // Salora, Nordmende, Reflexion and TechniSat televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "salora",
-        "reflexion",
-        "technisat",
-        // Cello, Luxor, Logik and Medion televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "cello",
-        "luxor",
-        "logik",
-        "medion",
-        // Bush, Alba, Goodmans and Ferguson televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "bush",
-        "alba",
-        "goodmans",
-        "ferguson",
-        // Tevion, Dyon, Xoro and Kendo televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "tevion",
-        "dyon",
-        "xoro",
-        "kendo",
-        // Kogan, Bauhn, Vivax and Englaon televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "kogan",
-        "bauhn",
-        "vivax",
-        "englaon",
-        // Linsar, Veon, Kivi and Bravis televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "linsar",
-        "veon",
-        "kivi",
-        "bravis",
-        // Andersson, Sencor, Gogen and Erisson televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "andersson",
-        "sencor",
-        "gogen",
-        "erisson",
-        // Beko, Arcelik, Orion and UMC televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "beko",
-        "arcelik",
-        "orion",
-        "umc",
-        // Celcus, Sandstrom, Matsui and Technika televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "celcus",
-        "sandstrom",
-        "matsui",
-        "technika",
-        // Sylvania, Jensen, Axxera and Connexx televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "sylvania",
-        "jensen",
-        "axxera",
-        "connexx",
-        // Profilo, Regal, Schaub and Graetz televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "profilo",
-        "regal",
-        "schaub",
-        "graetz",
-        // Axen, Onvo, Sunny and Dijitsu televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "axen",
-        "onvo",
-        "sunny",
-        "dijitsu",
-        // Nevir, Engel, TDSystems and Airis televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "nevir",
-        "engel",
-        "tdsystems",
-        "airis",
-        // Woxter, Prixton, Vieta and Grunkel televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "woxter",
-        "prixton",
-        "vieta",
-        "grunkel",
-        // Philco, Semp, AOC and Britania televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "philco",
-        "semp",
-        "aoc",
-        "britania",
-        // Gradiente, CCE, Positivo and Multilaser televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "gradiente",
-        "cce",
-        "positivo",
-        "multilaser",
-        // Aiwa, Elgin, Mondial and Amvox televisions name Linux by
-        // brand too, and none of them runs a desktop download.
-        "aiwa",
-        "elgin",
-        "mondial",
-        "amvox",
-        // Lenoxx, Foston, Intelbras and Aquario televisions/TV boxes name
-        // Linux by brand too, and none of them runs a desktop download.
-        "lenoxx",
-        "foston",
-        "intelbras",
-        "aquario",
-        // Visiontec, Greatek, Tomate and Lehmox televisions/TV boxes name
-        // Linux by brand too, and none of them runs a desktop download.
-        "visiontec",
-        "greatek",
-        "tomate",
-        "lehmox",
-        // Hyundai, Maxwell, Starlight and Allview televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "hyundai",
-        "maxwell",
-        "starlight",
-        "allview",
-        // Supra, Rolsen, Hanseatic and Hartens televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "supra",
-        "rolsen",
-        "hanseatic",
-        "hartens",
-        // Brandt, Oceanic, Tokai and Akura televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "brandt",
-        "oceanic",
-        "tokai",
-        "akura",
-        // Akira, Ergo, Harper and Prestigio televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "akira",
-        "ergo",
-        "harper",
-        "prestigio",
-        // Mystery, Digma, Gazer and DEXP televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "mystery",
-        "digma",
-        "gazer",
-        "dexp",
-        // Vitek, Shivaki, Horizont and Vityaz televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "vitek",
-        "shivaki",
-        "horizont",
-        "vityaz",
-        // Rubin, Novex, Irbis and Asano televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "rubin",
-        "novex",
-        "irbis",
-        "asano",
-        // BBK, Soundmax, Fusion and Cameron televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "bbk",
-        "soundmax",
-        "fusion",
-        "cameron",
-        // Elenberg, Trony, Condor and Mastertech televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "elenberg",
-        "trony",
-        "condor",
-        "mastertech",
-        // ChiQ, Kodak, Realme and OnePlus televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "chiq",
-        "kodak",
-        "realme",
-        "oneplus",
-        // Motorola, Nokia, Honor and Infinix televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "nokia",
-        "honor",
-        "infinix",
-        // Tecno, Itel, Vivo and Oppo televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "tecno",
-        "itel",
-        "vivo",
-        "oppo",
-        // ZTE, Gionee, Lava and Intex televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "zte",
-        "gionee",
-        "lava",
-        "intex",
-        // Karbonn, Xolo, Spice and Coolpad televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "karbonn",
-        "xolo",
-        "spice",
-        "coolpad",
-        // Celkon, iBall, Swipe and Meizu televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "celkon",
-        "iball",
-        "swipe",
-        "meizu",
-        // Nubia, Blackview, Ulefone and Doogee televisions name Linux
-        // by brand too, and none of them runs a desktop download.
-        "nubia",
-        "blackview",
-        "ulefone",
-        "doogee",
-        // Oukitel, Cubot, Umidigi and Elephone devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "cubot",
-        "umidigi",
-        "elephone",
-        // Vernee, Smartisan, Wiko and Archos devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "vernee",
-        "smartisan",
-        "wiko",
-        "archos",
-        // ZUK, Qiku, Homtom and Unihertz devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "zuk",
-        "qiku",
-        "homtom",
-        "unihertz",
-        // Leagoo, Bluboo, Uhans and Kingzone devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "leagoo",
-        "bluboo",
-        "uhans",
-        "kingzone",
-        // Maze, Kyocera, Sonim and Crosscall devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "maze",
-        "kyocera",
-        "sonim",
-        "crosscall",
-        // RugGear, Nomu, Hotwav and Fossibot devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "ruggear",
-        "nomu",
-        "hotwav",
-        "fossibot",
-        // AGM, iiiF150, Oscal and BlackShark devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "agm",
-        "iiif150",
-        "oscal",
-        "blackshark",
-        // RedMagic, iQOO, Fairphone and Huawei devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "redmagic",
-        "iqoo",
-        "fairphone",
-        "huawei",
-        // Xperia, Poco, Redmi and Galaxy devices name Linux
-        // by line too, and none of them runs a desktop download.
-        "xperia",
-        "poco",
-        "redmi",
-        "galaxy",
-        // Pixel, Zenfone, Razr and Yota devices name Linux
-        // by line too, and none of them runs a desktop download.
-        "pixel",
-        "zenfone",
-        "razr",
-        "yota",
-        // Camon, Pova, Phantom and ThinkPhone devices name Linux
-        // by line too, and none of them runs a desktop download.
-        "camon",
-        "pova",
-        "phantom",
-        "thinkphone",
-        // Spark, Reno, Narzo and Civi devices name Linux
-        // by line too, and none of them runs a desktop download.
-        "spark",
-        "reno",
-        "narzo",
-        "civi",
-        // Nord, Nova, Moto and Lumia devices name Linux
-        // by line too, and none of them runs a desktop download.
-        "nord",
-        "nova",
-        "moto",
-        "lumia",
-        // Arrows, Digno, Basio and Torque devices name Linux
-        // by line too, and none of them runs a desktop download.
-        "arrows",
-        "digno",
-        "basio",
-        "torque",
-        // Rakuten, Alcatel, Fujitsu and Casio devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "rakuten",
-        "alcatel",
-        "fujitsu",
-        "casio",
-        // HTC, Essential, Vertu and Palm devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "htc",
-        "essential",
-        "vertu",
-        "palm",
-        // Wileyfox, Kazam, Yezz and Logicom devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "wileyfox",
-        "kazam",
-        "yezz",
-        "logicom",
-        // Symphony, Walton, Techwood and Schneider devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "symphony",
-        "walton",
-        "techwood",
-        "schneider",
-        // myPhone, Hammer, MaxCom and Evolveo devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "myphone",
-        "hammer",
-        "maxcom",
-        "evolveo",
-        // Nioh, Kruger, Manta and Overmax devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "nioh",
-        "kruger",
-        "manta",
-        "overmax",
-        // Vonino, GoClever, Modecom and Nabi devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "vonino",
-        "goclever",
-        "modecom",
-        "nabi",
-        // DragonTouch, Azpen, Contixo and Vankyo devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "dragontouch",
-        "azpen",
-        "contixo",
-        "vankyo",
-        // Fusion5, Ematic, iView and Nextbook devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "ematic",
-        "iview",
-        "nextbook",
-        // NuVision, LeapFrog, Kurio and Lexibook devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "nuvision",
-        "leapfrog",
-        "kurio",
-        "lexibook",
-        // Digiland, ViewSonic, TrekStor and Denver devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "digiland",
-        "viewsonic",
-        "trekstor",
-        "denver",
-        // Ramos, Onda, Ainol and Alldocube devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "ramos",
-        "onda",
-        "ainol",
-        "alldocube",
-        // PiPO, Ployer, Colorfly and Vido devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "pipo",
-        "ployer",
-        "colorfly",
-        "vido",
-        // Chuwi, Teclast, Jumper and Voyo devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "chuwi",
-        "teclast",
-        "jumper",
-        "voyo",
-        // Headwolf, Xgody, Yestel and Doro devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "headwolf",
-        "xgody",
-        "yestel",
-        "doro",
-        // Emporia, Gigaset, Brondi and Switel devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "emporia",
-        "gigaset",
-        "brondi",
-        // Bea-fon, Audioline, Telme and Mudita devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "bea-fon",
-        "audioline",
-        "telme",
-        "mudita",
-        // Punkt, Shiftphone, Teracube and Volla devices name Linux
-        // by brand too, and none of them runs a desktop download.
-        "punkt",
-        "shiftphone",
-        "teracube",
-        "volla",
-        // UBports, Mobian, Lomiri and Phosh devices name Linux
-        // too, and none of them runs a desktop download.
-        "ubports",
-        "mobian",
-        "lomiri",
-        "phosh",
-        // Purism, Librem, PinePhone and Pine64 devices name Linux
-        // too, and none of them runs a desktop download.
-        "purism",
-        "librem",
-        "pinephone",
-        "pine64",
-        // Droidian, NemoMobile, PlasmaMobile and AsteroidOS devices name Linux
-        // too, and none of them runs a desktop download.
-        "droidian",
-        "nemomobile",
-        "plasmamobile",
-        "asteroidos",
-        // Replicant, Halium, OpenMoko and LineageOS devices name Linux
-        // too, and none of them runs a desktop download.
-        "replicant",
-        "halium",
-        "openmoko",
-        "lineageos",
-        // GrapheneOS, CalyxOS, iodéOS and DivestOS devices name Linux
-        // too, and none of them runs a desktop download.
-        "grapheneos",
-        "iodéos",
-        "divestos",
-        // ArrowOS, crDroid, PixelExperience and OmniROM devices name
-        // Linux too, and none of them runs a desktop download.
-        "arrowos",
-        "crdroid",
-        "omnirom",
-        // Havoc-OS, BlissROMs, DerpFest and SuperiorOS devices name
-        // Linux too, and none of them runs a desktop download.
-        "blissroms",
-        "derpfest",
-        "superioros",
-        // EvolutionX, ProjectElixir, AwakenOS and CorvusOS devices name
-        // Linux too, and none of them runs a desktop download.
-        "evolutionx",
-        "projectelixir",
-        "awakenos",
-        // NusantaraROM, AncientOS, CherishOS and SparkOS devices name
-        // Linux too, and none of them runs a desktop download.
-        "ancientos",
-        "cherishos",
-        // VoltageOS, RisingOS, PixelOS and AlphaDroid devices name
-        // Linux too, and none of them runs a desktop download.
-        "voltageos",
-        "risingos",
-        "alphadroid",
-        // DotOS, RevengeOS, AOSiP and ResurrectionRemix devices name
-        // Linux too, and none of them runs a desktop download.
-        "dotos",
-        "revengeos",
-        "aosip",
-        "resurrectionremix",
-        // AICP, DirtyUnicorns, CarbonROM and Bootleggers devices name
-        // Linux too, and none of them runs a desktop download.
-        "aicp",
-        "dirtyunicorns",
-        "carbonrom",
-        "bootleggers",
-        // Nameless, AOSPA, SlimROMs and MoKee devices name Linux
-        // too, and none of them runs a desktop download.
-        "nameless",
-        "aospa",
-        "slimroms",
-        "mokee",
-        // SyberiaOS, OctaviOS, LegionOS and ShapeShiftOS devices name
-        // Linux too, and none of them runs a desktop download.
-        "syberiaos",
-        "legionos",
-        "shapeshiftos",
-        // StagOS, PotatoOS, KangOS and RiceDroid devices name
-        // Linux too, and none of them runs a desktop download.
-        "stagos",
-        "potatoos",
-        "kangos",
-        "ricedroid",
-        // CipherOS, FluidOS, BananaDroid and Matrixx devices name
-        // Linux too, and none of them runs a desktop download.
-        "cipheros",
-        "fluidos",
-        "bananadroid",
-        "matrixx",
-        // HyperOS, MIUI, OneUI and ColorOS devices name Linux too,
-        // and none of them runs a desktop download.
-        "hyperos",
-        "miui",
-        "oneui",
-        "coloros",
-        // OxygenOS, FuntouchOS, MagicOS and RealmeUI devices name Linux
-        // too, and none of them runs a desktop download.
-        "oxygenos",
-        "magicos",
-        // NothingOS, ZenUI, EMUI and Flyme devices name Linux too,
-        // and none of them runs a desktop download.
-        "nothingos",
-        "zenui",
-        "emui",
-        "flyme",
-        // OriginOS, HiOS, ZUI and SmartisanOS devices name Linux too,
-        // and none of them runs a desktop download.
-        "originos",
-        "hios",
-        "zui",
-        // NubiaUI, AmigoOS, YunOS and LewaOS devices name Linux too,
-        // and none of them runs a desktop download.
-        "amigoos",
-        "yunos",
-        "lewaos",
-        // FireOS, HydrogenOS, MyOS and JoyUI devices name Linux too,
-        // and none of them runs a desktop download.
-        "fireos",
-        "hydrogenos",
-        "myos",
-        "joyui",
-        // XOS, MagicUI, CyanogenOS and MonsterUI devices name Linux too,
-        // and none of them runs a desktop download.
-        "xos",
-        "magicui",
-        "cyanogenos",
-        "monsterui",
-        // Murena, BlissPop, PixysOS and XDroid devices name Linux too,
-        // and none of them runs a desktop download.
-        "murena",
-        "blisspop",
-        "pixysos",
-        "xdroid",
-        // ExTHMUI, ParanoidAndroid, ValidusOS and TipsyOS devices name
-        // Linux too, and none of them runs a desktop download.
-        "exthmui",
-        "validusos",
-        "tipsyos",
-        // Beanstalk, TeslaOS, LiquidSmooth and Vanir devices name Linux
-        // too, and none of them runs a desktop download.
-        "beanstalk",
-        "liquidsmooth",
-        "vanir",
-        // AOKP, PureNexus, XenonHD and HalogenOS devices name Linux too,
-        // and none of them runs a desktop download.
-        "aokp",
-        "purenexus",
-        "xenonhd",
-        "halogenos",
-        // PixelPlusUI, InfinityX, AfterlifeOS and NusantaraProject devices
-        // name Linux too, and none of them runs a desktop download.
-        "infinityx",
-        "afterlifeos",
-        // LMODroid, YAAP, SailfishOS and UbuntuTouch devices name Linux
-        // too, and none of them runs a desktop download.
-        "lmodroid",
-        "yaap",
-        "ubuntutouch",
-        // AxionOS, FuriOS, CloverProject and EternityOS devices name Linux
-        // too, and none of them runs a desktop download.
-        "axionos",
-        "furios",
-        "cloverproject",
-        "eternityos",
-        // iodéOS, CopperheadOS, HavocOS and MistOS devices name Linux too,
-        // and none of them runs a desktop download.
-        "iodeos",
-        "copperheados",
-        "mistos",
-        // ProtonAOSP, StatiXOS, AOSPExtended and DroidOnTime devices name
-        // Linux too, and none of them runs a desktop download.
-        "protonaosp",
-        "aospextended",
-        "droidontime",
-        // ElixirOS, ZenXOS, PalladiumOS and GenesisOS devices name Linux too,
-        // and none of them runs a desktop download.
-        "elixiros",
-        "palladiumos",
-        "genesisos",
-        // PACROM, LiquidRemix, RebootOS and PixelExperience devices name Linux
-        // too, and none of them runs a desktop download.
-        "pacrom",
-        "liquidremix",
-        "rebootos",
-        // ColtOS, FireHound, ViperOS and GroundZero devices name Linux too,
-        // and none of them runs a desktop download.
-        "coltos",
-        "firehound",
-        "viperos",
-        "groundzero",
-        // Havoc, Corvus, Octavi and Nusantara devices name Linux too,
-        // and none of them runs a desktop download.
-        "havoc",
-        "corvus",
-        "octavi",
-        "nusantara",
-        // TequilaOS, Sakura, MikuUI and Descendant devices name Linux
-        // too, and none of them runs a desktop download.
-        "tequilaos",
-        "mikuui",
-        "descendant",
-        // WaveOS, NitrogenOS, DroidX and CrownOS devices name Linux
-        // too, and none of them runs a desktop download.
-        "waveos",
-        "nitrogenos",
-        "droidx",
-        "crownos",
-        // ExtendedUI, HorizonDroid, PixelBlaster and Project404 devices name Linux
-        // too, and none of them runs a desktop download.
-        "extendedui",
-        "horizondroid",
-        "project404",
-        // GZOSP, CandyROMs, BrokenOS and HexagonROM devices name Linux too,
-        // and none of them runs a desktop download.
-        "gzosp",
-        "candyroms",
-        "brokenos",
-        "hexagonrom",
-        // BlazeOS, RiceDroid, BlissOS and UnicornOS devices name Linux too,
-        // and none of them runs a desktop download.
-        "blazeos",
-        "blissos",
-        "unicornos",
-        // ZenithOS, PixelDust, ChromaROM and BrokenROM devices name Linux too,
-        // and none of them runs a desktop download.
-        "chromarom",
-        "brokenrom",
-        // CyanogenMod, NamelessROM, MahdiROM and ExodusROM devices name Linux too,
-        // and none of them runs a desktop download.
-        "cyanogenmod",
-        "mahdirom",
-        "exodusrom",
-        // SlimKat, Temasek, GummyROM and PurityROM devices name Linux too,
-        // and none of them runs a desktop download.
-        "slimkat",
-        "temasek",
-        "gummyrom",
-        "purityrom",
-        // TouchWiz, GraceUX, MyUI and ROG UI devices name Linux too,
-        // and none of them runs a desktop download.
-        "touchwiz",
-        "graceux",
-        "myui",
-        "rog ui",
-        // MotoBlur, HTC Sense, Optimus UI and Timescape devices name Linux too,
-        // and none of them runs a desktop download.
-        "optimus ui",
-        "timescape",
-        // LG UX, Dell Stage, Acer UI and Vibe UI devices name Linux too,
-        // and none of them runs a desktop download.
-        "lg ux",
-        "dell stage",
-        "acer ui",
-        "vibe ui",
-        // MiFavor, Cool UI, Amigo UI and Nubia UI devices name Linux too,
-        // and none of them runs a desktop download.
-        "mifavor",
-        "cool ui",
-        "amigo ui",
-        // Xperia UI, Emotion UI, itelOS and Baidu OS devices name Linux too,
-        // and none of them runs a desktop download.
-        "emotion ui",
-        "baidu os",
-        // LeWa OS, Funtouch, One UI and Magic UI devices name Linux too,
-        // and none of them runs a desktop download.
-        "lewa os",
-        "funtouch",
-        "one ui",
-        "magic ui",
-        // Yun OS, Hydrogen OS, AliOS and TencentOS devices name Linux too,
-        // and none of them runs a desktop download.
-        "yun os",
-        "hydrogen os",
-        "alios",
-        "tencentos",
-        // 360 OS, BlueOS, Ubuntu Touch and Plasma Mobile devices name Linux too,
-        // and none of them runs a desktop download.
-        "360 os",
-        "blueos",
-        "ubuntu touch",
-        "plasma mobile",
-        // Wear OS watches and Fire OS tablets name Linux, and tvOS and
-        // visionOS claim Mac OS X; none of them runs a desktop download.
-        "wear os",
-        "tvos",
-        "fire os",
-        "visionos",
-        // watchOS, audioOS, bridgeOS and HomePod agents claim Mac OS X
-        // naming no desktop CPU, and none of them runs a desktop download.
-        "watchos",
-        "audioos",
-        "bridgeos",
-        "homepod",
-        // CarPlay, Echo Show, Google TV and Meta Portal agents name Mac OS X
-        // or Linux, and none of them runs a desktop download.
-        "carplay",
-        "echo show",
-        "google tv",
-        "meta portal",
-        // HoloLens claims Windows NT/Win64, and Magic Leap, Nest Hub and
-        // Fire TV agents name Linux, but none of them runs a desktop download.
-        "hololens",
-        "magic leap",
-        "nest hub",
-        "fire tv",
-        // Fitbit, Garmin, Amazfit and TicWatch agents name Linux, but none of
-        // them runs a desktop download.
-        "fitbit",
-        "garmin",
-        "amazfit",
-        "ticwatch",
-        // Withings, Polar, Suunto and COROS watch agents name Linux, but none
-        // of them runs a desktop download.
-        "withings",
-        "polar/",
-        "suunto",
-        "coros",
-        // Wahoo, Whoop, Oura and Hammerhead fitness-device agents name Linux,
-        // but none of them runs a desktop download.
-        "wahoo",
-        "whoop",
-        "oura/",
-        // Peloton, Tonal, Hydrow and NordicTrack fitness-equipment agents
-        // name Linux, but none of them runs a desktop download.
-        "peloton",
-        "hydrow",
-        // Echelon, iFit, ProForm and Bowflex fitness-equipment agents name
-        // Linux, but none of them runs a desktop download.
-        "echelon",
-        "proform",
-        "bowflex",
-        // Schwinn, Nautilus, Precor and Technogym fitness-equipment agents name
-        // Linux, but none of them runs a desktop download.
-        "schwinn",
-        "nautilus",
-        "precor",
-        "technogym",
-        // LifeFitness, StarTrac, Cybex and HammerStrength fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "lifefitness",
-        "startrac",
-        "cybex",
-        // OctaneFitness, SportsArt, TrueFitness and Woodway fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "octanefitness",
-        "sportsart",
-        "truefitness",
-        "woodway",
-        // MatrixFitness, SpiritFitness, Landice and BodySolid fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "matrixfitness",
-        "spiritfitness",
-        "landice",
-        "bodysolid",
-        // HorizonFitness, SoleFitness, VisionFitness and FreeMotion
-        // fitness-equipment agents name Linux, but none of them runs a
-        // desktop download.
-        "horizonfitness",
-        "solefitness",
-        "visionfitness",
-        "freemotion",
-        // Keiser, StairMaster, Concept2 and AssaultFitness fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "keiser",
-        "stairmaster",
-        "concept2",
-        "assaultfitness",
-        // WaterRower, Ergatta, Aviron and TempoFit fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "waterrower",
-        "ergatta",
-        "aviron",
-        "tempofit",
-        // Speediance, Vitruvian, CLMBR and CAROLBike fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "speediance",
-        "vitruvian",
-        "clmbr",
-        "carolbike",
-        // Kabata, OxeFit, Voltra and Ancore fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "kabata",
-        "oxefit",
-        "voltra",
-        "ancore",
-        // Tonal, iFIT, Eleiko and RogueFitness fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "tonal",
-        "ifit",
-        "eleiko",
-        "roguefitness",
-        // Wattbike, StagesCycling, RepFitness and TitanFitness fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "wattbike",
-        "stagescycling",
-        "repfitness",
-        "titanfitness",
-        // VulcanStrength, FringeSport, BellsOfSteel and Sorinex fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "vulcanstrength",
-        "fringesport",
-        "bellsofsteel",
-        "sorinex",
-        // Xterra, SunnyHealth, Marcy and GoldsGym fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "xterra",
-        "marcy",
-        "goldsgym",
-        // BodyCraft, InspireFitness, Powertec and ValorFitness fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "bodycraft",
-        "inspirefitness",
-        "powertec",
-        "valorfitness",
-        // HoistFitness, TuffStuff, YorkBarbell and CAPBarbell fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "hoistfitness",
-        "tuffstuff",
-        "yorkbarbell",
-        "capbarbell",
-        // Ironmaster, Weider, Hampton and Ivanko fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "ironmaster",
-        "weider",
-        "hampton",
-        "ivanko",
-        // Pendlay, AgainFaster, PRxPerformance and GetRXd fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "pendlay",
-        "againfaster",
-        "prxperformance",
-        "getrxd",
-        // Werksan, Uesaka, Zhangkong and Leoko fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "werksan",
-        "uesaka",
-        "zhangkong",
-        "leoko",
-        // BullFitness, AmericanBarbell, TexasStrengthSystems and WatsonFitness fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "bullfitness",
-        "americanbarbell",
-        "texasstrengthsystems",
-        "watsonfitness",
-        // Gym80, Panatta, AtlantisStrength and ArsenalStrength fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "gym80",
-        "panatta",
-        "atlantisstrength",
-        "arsenalstrength",
-        // PrimeFitness, EscapeFitness, Merrithew and BalancedBody fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "primefitness",
-        "escapefitness",
-        "merrithew",
-        "balancedbody",
-        // StottPilates, PeakPilates, GratzPilates and AlignPilates fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "stottpilates",
-        "peakpilates",
-        "gratzpilates",
-        "alignpilates",
-        // FletcherPilates, RomanasPilates, PowerPilates and PilatesCenter fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "fletcherpilates",
-        "romanaspilates",
-        "powerpilates",
-        "pilatescenter",
-        // LagreeFitness, Solidcore, ClubPilates and PureBarre fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "lagreefitness",
-        "solidcore",
-        "clubpilates",
-        "purebarre",
-        // Orangetheory, F45Training, SoulCycle and CycleBar fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "orangetheory",
-        "f45training",
-        "soulcycle",
-        "cyclebar",
-        // Barrys, TitleBoxing, BurnBootCamp and CrunchFitness fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "barrys",
-        "titleboxing",
-        "burnbootcamp",
-        "crunchfitness",
-        // PlanetFitness, AnytimeFitness, Equinox and LAFitness fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "planetfitness",
-        "anytimefitness",
-        "equinox",
-        "lafitness",
-        // 24HourFitness, LifeTimeFitness, BlinkFitness and EOSFitness fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "24hourfitness",
-        "lifetimefitness",
-        "blinkfitness",
-        "eosfitness",
-        // SnapFitness, RetroFitness, UFCGym and WorkoutAnytime fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "snapfitness",
-        "retrofitness",
-        "ufcgym",
-        "workoutanytime",
-        // PureGym, Gymbox, VirginActive and DavidLloyd fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "puregym",
-        "gymbox",
-        "virginactive",
-        "davidlloyd",
-        // NuffieldHealth, Bannatyne, FitnessFirst and TheGymGroup fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "nuffieldhealth",
-        "bannatyne",
-        "fitnessfirst",
-        "thegymgroup",
-        // WorldGym, PowerhouseGym, IronGym and Metroflex fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "worldgym",
-        "powerhousegym",
-        "irongym",
-        "metroflex",
-        // ChuzeFitness, VasaFitness, TruFit and FitnessConnection fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "chuzefitness",
-        "vasafitness",
-        "trufit",
-        "fitnessconnection",
-        // GoodLifeFitness, Fit4Less, FitnessWorld and ClubFitness fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "fit4less",
-        "fitnessworld",
-        "clubfitness",
-        // SmartFit, BlueFit, Selfit and Bodytech fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "smartfit",
-        "bluefit",
-        "selfit",
-        "bodytech",
-        // BioRitmo, Panobianco, JustFit and UltraAcademia fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "bioritmo",
-        "panobianco",
-        "justfit",
-        "ultraacademia",
-        // SkyFit, PratiqueFitness, EngenhariaDoCorpo and Gavioes fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "skyfit",
-        "pratiquefitness",
-        "engenhariadocorpo",
-        "gavioes",
-        // RedFit, CiaAthletica, AcademiaFormula and RunnerAcademia
-        // fitness-equipment agents name Linux, but none of them runs a
-        // desktop download.
-        "redfit",
-        "ciaathletica",
-        "academiaformula",
-        "runneracademia",
-        // TotalPass, Wellhub, Ironberg and Mormaii fitness-equipment
-        // agents name Linux, but none of them runs a desktop download.
-        "totalpass",
-        "wellhub",
-        "ironberg",
-        "mormaii",
-        // VelocityAcademia, LiveAcademia, MovaFit and NewFitAcademia
-        // fitness-equipment agents name Linux, but none of them runs a
-        // desktop download.
-        "velocityacademia",
-        "liveacademia",
-        "movafit",
-        "newfitacademia",
-        // FitOne, EvoqueAcademia, CompanhiaAthletica and Pro3Academia
-        // fitness-equipment agents name Linux, but none of them runs a
-        // desktop download.
-        "fitone",
-        "evoqueacademia",
-        "companhiaathletica",
-        "pro3academia",
-        // XPrimeAcademia, AllFitAcademia, FitClassAcademia and YesFitAcademia
-        // fitness-equipment agents name Linux, but none of them runs a
-        // desktop download.
-        "xprimeacademia",
-        "allfitacademia",
-        "yesfitacademia",
-        // IronFitAcademia, GymFitAcademia, FitLifeAcademia and
-        // SportFitAcademia fitness-equipment agents name Linux, but none
-        // of them runs a desktop download.
-        "ironfitacademia",
-        "gymfitacademia",
-        "fitlifeacademia",
-        "sportfitacademia",
-        // PowerFitAcademia, TopFitAcademia, MaxFitAcademia and
-        // StrongFitAcademia fitness-equipment agents name Linux, but none
-        // of them runs a desktop download.
-        "powerfitacademia",
-        "topfitacademia",
-        "maxfitacademia",
-        "strongfitacademia",
-        // UltraFitAcademia, PrimeFitAcademia, MasterFitAcademia and
-        // EliteFitAcademia fitness-equipment agents name Linux, but none
-        // of them runs a desktop download.
-        "ultrafitacademia",
-        "primefitacademia",
-        "masterfitacademia",
-        "elitefitacademia",
-        // RoyalFitAcademia, GrandFitAcademia, MegaFitAcademia and
-        // SuperFitAcademia fitness-equipment agents name Linux, but none
-        // of them runs a desktop download.
-        "royalfitacademia",
-        "grandfitacademia",
-        "megafitacademia",
-        "superfitacademia",
-        // EnergyFitAcademia, VitalFitAcademia, ActiveFitAcademia and
-        // HealthyFitAcademia fitness-equipment agents name Linux, but none
-        // of them runs a desktop download.
-        "energyfitacademia",
-        "vitalfitacademia",
-        "activefitacademia",
-        "healthyfitacademia",
-        // AlphaFitAcademia, BetaFitAcademia, OmegaFitAcademia and
-        // CoreFitAcademia fitness-equipment agents name Linux, but none
-        // of them runs a desktop download.
-        "alphafitacademia",
-        "betafitacademia",
-        "corefitacademia",
-        // DeltaFitAcademia, GammaFitAcademia, SigmaFitAcademia and
-        // ZenFitAcademia fitness-equipment agents name Linux, but none
-        // of them runs a desktop download.
-        "deltafitacademia",
-        "gammafitacademia",
-        "sigmafitacademia",
-        "zenfitacademia",
-        // NovaFitAcademia, PulseFitAcademia, FlexFitAcademia and
-        // PeakFitAcademia fitness-equipment agents name Linux, but none
-        // of them runs a desktop download.
-        "pulsefitacademia",
-        "flexfitacademia",
-        "peakfitacademia",
-        // WaveFitAcademia, StormFitAcademia, ForceFitAcademia and
-        // SpeedFitAcademia fitness-equipment agents name Linux, but none
-        // of them runs a desktop download.
-        "wavefitacademia",
-        "stormfitacademia",
-        "forcefitacademia",
-        "speedfitacademia",
-    ]
-    .iter()
-    .any(|mobile| ua.contains(mobile))
-    {
+    if NO_PLATFORM_TOKENS.iter().any(|mobile| ua.contains(mobile)) {
         return None;
     }
     let os = if ua.contains("windows") {
@@ -2357,6 +2361,22 @@ mod tests {
             "Mozilla/5.0 (iPod touch; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15",
         ] {
             assert_eq!(platform_from_user_agent(ua), None, "{ua}");
+        }
+    }
+
+    #[test]
+    fn no_platform_tokens_have_no_duplicates_or_redundant_entries() {
+        // Matching is substring on the lowercased agent: an uppercase token could never
+        // match, a duplicate does nothing, and a token containing another token is already
+        // covered by the shorter one. All three only grow the list, so none may creep back.
+        for (i, token) in NO_PLATFORM_TOKENS.iter().enumerate() {
+            assert!(!token.is_empty(), "empty token at {i}");
+            assert_eq!(*token, token.to_lowercase(), "{token} is not lowercase");
+            for (j, other) in NO_PLATFORM_TOKENS.iter().enumerate() {
+                if i != j {
+                    assert!(!token.contains(other), "{token} is redundant: it contains {other}");
+                }
+            }
         }
     }
 }
