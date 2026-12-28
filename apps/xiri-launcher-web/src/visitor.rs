@@ -95,6 +95,13 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows rt",
     "windows 10 mobile",
     "win10 mobile",
+    // Classic Mac OS (7, 8 and 9) names "Mac OS" too, but it predates Mac OS X
+    // and runs no current download; spelled out without a PowerPC CPU it used
+    // to read as the Mac x64 default. The 68K machines of that era are turned
+    // away by the CPU list below.
+    "mac os 9",
+    "mac os 8",
+    "mac os 7",
     // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
     // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
     // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
@@ -1382,7 +1389,7 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // WOW64 (claimed above) is the same claim; the x86 download still runs on 64-bit
         // Windows, so erring this way never offers a download that cannot run.
         Arch::X86
-    } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loong", "ia64", "alpha", "hppa", "parisc", "m68k", "sh4", "e2k"]
+    } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loong", "ia64", "alpha", "hppa", "parisc", "68k", "sh4", "e2k"]
         .iter()
         .any(|cpu| ua.contains(cpu))
     {
@@ -1539,6 +1546,13 @@ mod tests {
             "Mozilla/5.0 (Windows RT 8.1) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows 10 Mobile; ARM64) AppleWebKit/537.36",
             "Mozilla/5.0 (Win10 Mobile; ARM64) AppleWebKit/537.36",
+            // Classic Mac OS names "Mac OS" but predates Mac OS X and runs no
+            // current download; spelled out it used to fall through to the
+            // Mac x64 default, as did a 68K Macintosh naming no Mac OS at all.
+            "Mozilla/5.0 (Macintosh; U; Mac OS 9.2; en-US)",
+            "Mozilla/4.0 (compatible; MSIE 5.0; Mac OS 8.6)",
+            "Mozilla/3.0 (Macintosh; I; Mac OS 7.6)",
+            "Mozilla/3.0 (Macintosh; I; 68K)",
             // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
             "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
