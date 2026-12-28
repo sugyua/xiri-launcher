@@ -1341,7 +1341,7 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
         // WOW64 (claimed above) is the same claim; the x86 download still runs on 64-bit
         // Windows, so erring this way never offers a download that cannot run.
         Arch::X86
-    } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loong", "ia64", "alpha", "hppa", "m68k", "sh4", "e2k"]
+    } else if ["arm", "aarch32", "riscv", "ppc", "powerpc", "s390", "mips", "sparc", "loong", "ia64", "alpha", "hppa", "parisc", "m68k", "sh4", "e2k"]
         .iter()
         .any(|cpu| ua.contains(cpu))
     {
@@ -2386,6 +2386,9 @@ mod tests {
             // not fall through to the x64 default a CPU-less desktop gets.
             "Mozilla/5.0 (X11; Linux alpha; rv:128.0) Gecko/20100101 Firefox/128.0",
             "Mozilla/5.0 (X11; Linux hppa64; rv:128.0) Gecko/20100101 Firefox/128.0",
+            // "parisc" is PA-RISC under its kernel name; it contains no "hppa" for the
+            // spelling above to catch, so it used to read as the x64 default.
+            "Mozilla/5.0 (X11; Linux parisc64; rv:128.0) Gecko/20100101 Firefox/128.0",
             "Mozilla/5.0 (X11; Linux m68k; rv:128.0) Gecko/20100101 Firefox/128.0",
             "Mozilla/5.0 (X11; Linux sh4; rv:128.0) Gecko/20100101 Firefox/128.0",
             "Mozilla/5.0 (X11; Linux e2k; rv:128.0) Gecko/20100101 Firefox/128.0",
