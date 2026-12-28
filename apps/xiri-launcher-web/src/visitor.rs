@@ -1308,9 +1308,9 @@ pub(crate) fn platform_from_user_agent(user_agent: &str) -> Option<Platform> {
     if NO_PLATFORM_TOKENS.iter().any(|mobile| ua.contains(mobile)) {
         return None;
     }
-    // "Win64"/"Win32" without the word Windows still name a Windows desktop; the
-    // consoles and headsets that claim Win64 are already turned away above.
-    let os = if ua.contains("windows") || ua.contains("win64") || ua.contains("win32") {
+    // "Win64"/"Win32"/"WinNT" without the word Windows still name a Windows desktop;
+    // the consoles and headsets that claim Win64 are already turned away above.
+    let os = if ua.contains("windows") || ua.contains("win64") || ua.contains("win32") || ua.contains("winnt") {
         Os::Windows
     } else if ua.contains("mac os") || ua.contains("macintosh") {
         Os::MacOs
@@ -1425,6 +1425,9 @@ mod tests {
             // Win64/Win32 alone still name a Windows desktop, at the width they claim.
             ("Mozilla/5.0 (Win64; x64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
             ("Mozilla/5.0 (Win32) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X86 }),
+            // "WinNT" alone names Windows too, at the width its CPU token claims.
+            ("Mozilla/5.0 (WinNT; x86_64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
+            ("Mozilla/5.0 (WinNT; i686) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X86 }),
         ];
         for (ua, platform) in cases {
             assert_eq!(platform_from_user_agent(ua), Some(platform), "{ua}");
