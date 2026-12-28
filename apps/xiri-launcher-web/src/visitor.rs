@@ -79,6 +79,14 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows 2000",
     "windows xp",
     "winxp",
+    // Windows NT 6.x (Vista, 7, 8 and 8.1) names "Windows" too, but the
+    // current Rust-built download needs Windows 10 or newer, so spelled
+    // out or by NT version it used to read as the Windows x64 default.
+    // "windows 8" also covers the spelled-out 8.1.
+    "windows nt 6",
+    "windows vista",
+    "windows 7",
+    "windows 8",
     // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
     // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
     // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
@@ -1510,6 +1518,12 @@ mod tests {
             "Mozilla/4.0 (compatible; MSIE 5.0; Windows 2000)",
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows XP)",
             "Mozilla/4.0 (compatible; MSIE 6.0; WinXP)",
+            // Windows NT 6.x (Vista/7/8/8.1) names "Windows" but runs no
+            // current download either, spelled out or by NT version.
+            "Mozilla/5.0 (Windows NT 6.1; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 7.0; Windows Vista)",
+            "Mozilla/5.0 (Windows 7; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 8.1; Win64; x64) AppleWebKit/537.36",
             // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
             "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
