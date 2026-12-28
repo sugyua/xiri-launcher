@@ -54,6 +54,16 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows phone",
     "windows ce",
     "windows mobile",
+    // Windows 95/98/ME name "Windows" too, but no current download runs on them;
+    // spelled out they used to read as the Windows x64 default. The short Win9x
+    // spellings never named a platform, and stay that way here.
+    "windows 95",
+    "windows 98",
+    "windows me",
+    "win95",
+    "win98",
+    "win9x",
+    "winme",
     // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
     // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
     // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
@@ -1466,6 +1476,12 @@ mod tests {
             // Windows CE / Mobile name "Windows" but run no desktop download, even on x86.
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows CE 6.0; x86)",
             "Mozilla/5.0 (Windows Mobile 10.0; ARM64) AppleWebKit/537.36",
+            // Windows 95/98/ME name "Windows" but run no current download either;
+            // spelled out they used to fall through to the Windows x64 default.
+            "Mozilla/4.0 (compatible; MSIE 5.0; Windows 95)",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows 98; Win 9x 4.90)",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows ME)",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Win98)",
             // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
             "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
