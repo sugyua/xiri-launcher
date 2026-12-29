@@ -96,6 +96,14 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "winnt 5",
     "winnt 4",
     "winnt 3",
+    // The pre-10 server releases spelled out by year name "Windows" too:
+    // Server 2003 is NT 5.2, 2008/2008 R2 are NT 6.0/6.1 and 2012/2012 R2
+    // are NT 6.2/6.3, all below the Windows 10 minimum, so spelled out
+    // they used to read as the Windows x64 default. Server 2016 and newer
+    // are NT 10-based and stay unlisted: the download supports them.
+    "windows server 2012",
+    "windows server 2008",
+    "windows server 2003",
     // Windows RT tablets and Windows 10 Mobile phones name "Windows" too,
     // but neither runs a desktop download: RT only ran Store apps, and
     // the mobile release is a phone system. Spelled out they used to
@@ -1702,6 +1710,9 @@ mod tests {
             // "WinNT" alone names Windows too, at the width its CPU token claims.
             ("Mozilla/5.0 (WinNT; x86_64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
             ("Mozilla/5.0 (WinNT; i686) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X86 }),
+            // Server 2016 and newer are NT 10-based, so spelled out by year
+            // they keep the Windows download the pre-10 servers below lose.
+            ("Mozilla/5.0 (Windows Server 2022; Win64; x64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
             // "x86-64" with a hyphen is the same 64-bit CPU, not the bare 32-bit "x86".
             ("Mozilla/5.0 (X11; Linux x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X64 }),
             ("Mozilla/5.0 (X11; FreeBSD x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::FreeBsd, arch: Arch::X64 }),
@@ -1767,6 +1778,13 @@ mod tests {
             "Mozilla/4.0 (compatible; MSIE 6.0; WinNT 5.1)",
             "Mozilla/4.0 (compatible; MSIE 5.0; WinNT 4.0)",
             "Mozilla/3.0 (compatible; MSIE 3.0; WinNT 3.51)",
+            // The pre-10 server releases spelled out by year name "Windows"
+            // too, but run no current download either; the R2 spellings
+            // contain the year token above them.
+            "Mozilla/5.0 (Windows Server 2012 R2; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Server 2012; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Server 2008 R2; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows Server 2003)",
             // Windows RT and Windows 10 Mobile name "Windows" too, but run no
             // desktop download either; spelled out they used to fall through
             // to the Windows x64 default (or Windows ARM64 on the phone).
