@@ -172,8 +172,18 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     // 10.15 is deliberately not listed: modern browsers freeze the agent
     // at 10_15_7 on macOS 11 and newer, so blocking it would turn away
     // supported Macs.
-    "mac os x 10_14",
-    "mac os x 10.14",
+    // The same 10.14 spelled the shorter ways the desktop check below also
+    // accepts ("MacOS", "OSX", "OS X" without the word Mac) predates the
+    // macOS 11.0 minimum just the same; without these it used to read as
+    // the Mac x64 default. The "os x" tokens also cover the "Mac OS X"
+    // spelling above, which contains them. 10.15 stays unlisted for the
+    // frozen-agent reason above, in every spelling.
+    "macos 10_14",
+    "macos 10.14",
+    "osx 10_14",
+    "osx 10.14",
+    "os x 10_14",
+    "os x 10.14",
     // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
     // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
     // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
@@ -1677,6 +1687,14 @@ mod tests {
             // string modern browsers send on macOS 11 and newer.)
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_6) AppleWebKit/605.1.15",
             "Mozilla/5.0 (Macintosh; U; Mac OS X 10.14; en-US) AppleWebKit/605.1.15",
+            // 10.14 in the shorter spellings the desktop check accepts is
+            // still below the macOS 11.0 minimum, not the Mac x64 default.
+            "Mozilla/5.0 (Macintosh; Intel MacOS 10_14_6) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (Macintosh; U; MacOS 10.14; en-US) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (OSX 10_14_6; x86_64) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (OSX 10.14; x86_64) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (OS X 10_14_6; x86_64) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (OS X 10.14; x86_64) AppleWebKit/605.1.15",
             // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
             "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
