@@ -162,10 +162,23 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     // but the macOS download needs 11.0 or newer, so spelled out with
     // an Intel CPU or none at all it used to read as the Mac x64
     // default. Both spellings agents use are covered, as above.
-    "mac os x 10_13",
-    "mac os x 10_12",
-    "mac os x 10.13",
-    "mac os x 10.12",
+    // The same versions spelled the shorter ways the desktop check
+    // below also accepts ("MacOS", "OSX", "OS X" without the word Mac)
+    // predate the macOS 11.0 minimum just the same; without these
+    // they used to read as the Mac x64 default. The "os x" tokens
+    // also cover the "Mac OS X" spelling, which contains them.
+    "macos 10_13",
+    "macos 10_12",
+    "macos 10.13",
+    "macos 10.12",
+    "osx 10_13",
+    "osx 10_12",
+    "osx 10.13",
+    "osx 10.12",
+    "os x 10_13",
+    "os x 10_12",
+    "os x 10.13",
+    "os x 10.12",
     // macOS 10.14 (Mojave) likewise predates the macOS 11.0 minimum, so
     // spelled out with an Intel CPU or none at all it used to read as the
     // Mac x64 default. Both spellings agents use are covered, as above.
@@ -1687,6 +1700,21 @@ mod tests {
             // string modern browsers send on macOS 11 and newer.)
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_6) AppleWebKit/605.1.15",
             "Mozilla/5.0 (Macintosh; U; Mac OS X 10.14; en-US) AppleWebKit/605.1.15",
+            // 10.12/10.13 in the shorter spellings the desktop check
+            // accepts is still below the macOS 11.0 minimum, not the
+            // Mac x64 default.
+            "Mozilla/5.0 (Macintosh; Intel MacOS 10_13_6) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (Macintosh; Intel MacOS 10_12_6) AppleWebKit/603.3.8",
+            "Mozilla/5.0 (Macintosh; U; MacOS 10.13; en-US) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (Macintosh; U; MacOS 10.12; en-US) AppleWebKit/603.3.8",
+            "Mozilla/5.0 (OSX 10_13_6; x86_64) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (OSX 10_12_6; x86_64) AppleWebKit/603.3.8",
+            "Mozilla/5.0 (OSX 10.13; x86_64) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (OSX 10.12; x86_64) AppleWebKit/603.3.8",
+            "Mozilla/5.0 (OS X 10_13_6; x86_64) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (OS X 10_12_6; x86_64) AppleWebKit/603.3.8",
+            "Mozilla/5.0 (OS X 10.13; x86_64) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (OS X 10.12; x86_64) AppleWebKit/603.3.8",
             // 10.14 in the shorter spellings the desktop check accepts is
             // still below the macOS 11.0 minimum, not the Mac x64 default.
             "Mozilla/5.0 (Macintosh; Intel MacOS 10_14_6) AppleWebKit/605.1.15",
