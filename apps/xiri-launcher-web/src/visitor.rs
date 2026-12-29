@@ -87,6 +87,15 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows vista",
     "windows 7",
     "windows 8",
+    // The same pre-10 NT releases spelled the short way the desktop check
+    // below also accepts ("WinNT 6.1" without the word Windows) run no
+    // current download just the same; without these they used to read
+    // as the Windows x64 default. "winnt 10" stays unlisted: NT 10 is
+    // Windows 10/11, which the download supports.
+    "winnt 6",
+    "winnt 5",
+    "winnt 4",
+    "winnt 3",
     // Windows RT tablets and Windows 10 Mobile phones name "Windows" too,
     // but neither runs a desktop download: RT only ran Store apps, and
     // the mobile release is a phone system. Spelled out they used to
@@ -1751,6 +1760,13 @@ mod tests {
             "Mozilla/4.0 (compatible; MSIE 7.0; Windows Vista)",
             "Mozilla/5.0 (Windows 7; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows 8.1; Win64; x64) AppleWebKit/537.36",
+            // The same pre-10 NT releases spelled "WinNT" without the word
+            // Windows name the desktop the check below accepts, but run no
+            // current download either.
+            "Mozilla/5.0 (WinNT 6.1; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 6.0; WinNT 5.1)",
+            "Mozilla/4.0 (compatible; MSIE 5.0; WinNT 4.0)",
+            "Mozilla/3.0 (compatible; MSIE 3.0; WinNT 3.51)",
             // Windows RT and Windows 10 Mobile name "Windows" too, but run no
             // desktop download either; spelled out they used to fall through
             // to the Windows x64 default (or Windows ARM64 on the phone).
