@@ -136,10 +136,23 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     // likewise predates every current download; spelled out with an
     // Intel CPU or none at all it used to read as the Mac x64 default.
     // Both spellings agents use are covered, as above.
-    "mac os x 10_7",
-    "mac os x 10_6",
-    "mac os x 10.7",
-    "mac os x 10.6",
+    // The same 10.6/10.7 spelled the shorter ways the desktop check
+    // below also accepts ("MacOS", "OSX", "OS X" without the word Mac)
+    // predate every current download just the same; without these
+    // they used to read as the Mac x64 default. The "os x" tokens
+    // also cover the "Mac OS X" spelling, which contains them.
+    "macos 10_7",
+    "macos 10_6",
+    "macos 10.7",
+    "macos 10.6",
+    "osx 10_7",
+    "osx 10_6",
+    "osx 10.7",
+    "osx 10.6",
+    "os x 10_7",
+    "os x 10_6",
+    "os x 10.7",
+    "os x 10.6",
     // Mac OS X 10.8/10.9 (Mountain Lion/Mavericks) names "Mac OS" too,
     // but it likewise predates every current download; spelled out with
     // an Intel CPU or none at all it used to read as the Mac x64 default.
@@ -1779,6 +1792,21 @@ mod tests {
             "Mozilla/5.0 (OS X 10_8_5; x86_64) AppleWebKit/536.30",
             "Mozilla/5.0 (OS X 10.9; x86_64) AppleWebKit/537.78",
             "Mozilla/5.0 (OS X 10.8; x86_64) AppleWebKit/536.30",
+            // 10.6/10.7 in the shorter spellings the desktop check accepts
+            // likewise predates every current download, not the Mac x64
+            // default.
+            "Mozilla/5.0 (Macintosh; Intel MacOS 10_7_5) AppleWebKit/534.57",
+            "Mozilla/5.0 (Macintosh; Intel MacOS 10_6_8) AppleWebKit/534.50",
+            "Mozilla/5.0 (Macintosh; U; MacOS 10.7; en-US) AppleWebKit/534.57",
+            "Mozilla/5.0 (Macintosh; U; MacOS 10.6; en-US) AppleWebKit/534.50",
+            "Mozilla/5.0 (OSX 10_7_5; x86_64) AppleWebKit/534.57",
+            "Mozilla/5.0 (OSX 10_6_8; x86_64) AppleWebKit/534.50",
+            "Mozilla/5.0 (OSX 10.7; x86_64) AppleWebKit/534.57",
+            "Mozilla/5.0 (OSX 10.6; x86_64) AppleWebKit/534.50",
+            "Mozilla/5.0 (OS X 10_7_5; x86_64) AppleWebKit/534.57",
+            "Mozilla/5.0 (OS X 10_6_8; x86_64) AppleWebKit/534.50",
+            "Mozilla/5.0 (OS X 10.7; x86_64) AppleWebKit/534.57",
+            "Mozilla/5.0 (OS X 10.6; x86_64) AppleWebKit/534.50",
             // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
             "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
