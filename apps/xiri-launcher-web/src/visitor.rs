@@ -161,6 +161,22 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows nt embedded",
     "windows embedded for point of service",
     "windows embedded industry",
+    // The classic Windows releases spelled by edition name miss the
+    // version tokens above, yet name "Windows" just the same:
+    // Millennium Edition is ME, for Workgroups is 3.11, and the NT
+    // Workstation/Server/Terminal Server names are NT 3.x/4.0 only
+    // (later servers spell the year, not "NT Server"). The 3.0/2.0/1.0
+    // releases predate 3.1 the same way; "windows 1.0" cannot match
+    // "Windows 10.0", which has no dot after the 1. Windows 3.11
+    // needs no token of its own: it already contains "windows 3.1".
+    "windows millennium",
+    "windows for workgroups",
+    "windows nt workstation",
+    "windows nt server",
+    "windows nt terminal",
+    "windows 3.0",
+    "windows 2.0",
+    "windows 1.0",
     // Windows RT tablets and Windows 10 Mobile phones name "Windows" too,
     // but neither runs a desktop download: RT only ran Store apps, and
     // the mobile release is a phone system. Spelled out they used to
@@ -1877,6 +1893,17 @@ mod tests {
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows Embedded for Point of Service; Win64; x64)",
             "Mozilla/5.0 (Windows Embedded Industry; Win64; x64) AppleWebKit/537.36",
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows XP Embedded; Win64; x64)",
+            // Classic Windows spelled by edition name still names
+            // "Windows", but runs no current download either.
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows Millennium Edition)",
+            "Mozilla/3.0 (compatible; MSIE 3.0; Windows for Workgroups 3.11)",
+            "Mozilla/4.0 (compatible; MSIE 5.0; Windows NT Workstation 4.0; Win64; x64)",
+            "Mozilla/4.0 (compatible; MSIE 5.0; Windows NT Server 4.0; Win64; x64)",
+            "Mozilla/4.0 (compatible; MSIE 5.0; Windows NT Terminal Server 4.0; Win64; x64)",
+            "Mozilla/3.0 (compatible; MSIE 3.0; Windows 3.0)",
+            "Mozilla/3.0 (compatible; MSIE 3.0; Windows 2.0)",
+            "Mozilla/3.0 (compatible; MSIE 3.0; Windows 1.0)",
+            "Mozilla/3.0 (compatible; MSIE 3.0; Windows 3.11)",
             // Windows RT and Windows 10 Mobile name "Windows" too, but run no
             // desktop download either; spelled out they used to fall through
             // to the Windows x64 default (or Windows ARM64 on the phone).
