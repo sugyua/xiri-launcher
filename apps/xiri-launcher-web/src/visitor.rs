@@ -139,6 +139,17 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows embedded posready",
     "windows embedded standard",
     "windows embedded enterprise",
+    // The other Embedded lines name "Windows" the same way and run no
+    // desktop download either: Compact (the CE successor), Handheld
+    // (enterprise PDAs), Automotive (cars) and NavReady (GPS units)
+    // are CE-based, and Embedded 8/8.1 (NT 6.2/6.3, the Industry
+    // line included) is below the Windows 10 minimum. Embedded 8
+    // Standard is already turned away by the Standard token above.
+    "windows embedded compact",
+    "windows embedded handheld",
+    "windows embedded automotive",
+    "windows embedded navready",
+    "windows embedded 8",
     // Windows RT tablets and Windows 10 Mobile phones name "Windows" too,
     // but neither runs a desktop download: RT only ran Store apps, and
     // the mobile release is a phone system. Spelled out they used to
@@ -1845,6 +1856,11 @@ mod tests {
             "Mozilla/4.0 (compatible; MSIE 8.0; Windows Embedded POSReady 2009)",
             "Mozilla/5.0 (Windows Embedded Standard 7; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows Embedded Enterprise; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Embedded Compact 2013; ARM) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Embedded Handheld 6.5; ARM) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Embedded Automotive 7; ARM) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows Embedded NavReady 2009)",
+            "Mozilla/5.0 (Windows Embedded 8.1 Industry; Win64; x64) AppleWebKit/537.36",
             // Windows RT and Windows 10 Mobile name "Windows" too, but run no
             // desktop download either; spelled out they used to fall through
             // to the Windows x64 default (or Windows ARM64 on the phone).
