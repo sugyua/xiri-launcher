@@ -118,6 +118,15 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows storage server 2012",
     "windows storage server 2008",
     "windows storage server 2003",
+    // The remaining pre-10 server editions with words between "Windows"
+    // and "Server" miss the year tokens the same way: HPC Server (NT
+    // 6.0/6.1), Web Server (NT 6.0/6.1), Compute Cluster Server (NT
+    // 5.2) and Unified Data Storage Server (NT 5.2) never had an NT 10
+    // release either, so their names alone turn them away.
+    "windows hpc server",
+    "windows web server",
+    "windows compute cluster server",
+    "windows unified data storage server",
     // Windows RT tablets and Windows 10 Mobile phones name "Windows" too,
     // but neither runs a desktop download: RT only ran Store apps, and
     // the mobile release is a phone system. Spelled out they used to
@@ -1812,6 +1821,10 @@ mod tests {
             "Mozilla/5.0 (Windows Storage Server 2012; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows Storage Server 2008; Win64; x64) AppleWebKit/537.36",
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows Storage Server 2003)",
+            "Mozilla/5.0 (Windows HPC Server 2008 R2; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Web Server 2008; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows Compute Cluster Server 2003)",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows Unified Data Storage Server 2003)",
             // Windows RT and Windows 10 Mobile name "Windows" too, but run no
             // desktop download either; spelled out they used to fall through
             // to the Windows x64 default (or Windows ARM64 on the phone).
