@@ -102,6 +102,12 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "mac os 9",
     "mac os 8",
     "mac os 7",
+    // The same classic releases spelled without the space ("MacOS 9")
+    // name the shorter form the desktop check below also accepts, and
+    // without these they used to read as the Mac x64 default.
+    "macos 9",
+    "macos 8",
+    "macos 7",
     // Mac OS X 10.4/10.5 (Tiger/Leopard) names "Mac OS" too, but it predates
     // every current download; spelled out with an Intel CPU or none at all
     // it used to read as the Mac x64 default. Both the underscored and the
@@ -1738,6 +1744,11 @@ mod tests {
             "Mozilla/4.0 (compatible; MSIE 5.0; Mac OS 8.6)",
             "Mozilla/3.0 (Macintosh; I; Mac OS 7.6)",
             "Mozilla/3.0 (Macintosh; I; 68K)",
+            // The same classic releases spelled "MacOS" without the space
+            // are still classic Mac OS, not the Mac x64 default.
+            "Mozilla/5.0 (Macintosh; U; MacOS 9.2; en-US)",
+            "Mozilla/4.0 (compatible; MSIE 5.0; MacOS 8.6)",
+            "Mozilla/3.0 (Macintosh; I; MacOS 7.6)",
             // Mac OS X 10.4/10.5 predates every current download too; with an
             // Intel CPU or none at all it used to read as the Mac x64 default.
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_5_8) AppleWebKit/534.50",
