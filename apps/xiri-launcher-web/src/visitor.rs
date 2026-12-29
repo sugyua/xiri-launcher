@@ -150,6 +150,17 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows embedded automotive",
     "windows embedded navready",
     "windows embedded 8",
+    // The remaining Embedded names miss the tokens above the same way:
+    // Embedded CE (the CE line under its later name, which contains no
+    // "windows ce"), NT Embedded 4.0 (which contains no "windows nt 4"),
+    // Embedded for Point of Service (the XP-based point-of-sale line)
+    // and Embedded Industry spelled without the 8.1 all name "Windows"
+    // and run no desktop download. XP Embedded needs no token of its
+    // own: it already contains "windows xp" above.
+    "windows embedded ce",
+    "windows nt embedded",
+    "windows embedded for point of service",
+    "windows embedded industry",
     // Windows RT tablets and Windows 10 Mobile phones name "Windows" too,
     // but neither runs a desktop download: RT only ran Store apps, and
     // the mobile release is a phone system. Spelled out they used to
@@ -1861,6 +1872,11 @@ mod tests {
             "Mozilla/5.0 (Windows Embedded Automotive 7; ARM) AppleWebKit/537.36",
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows Embedded NavReady 2009)",
             "Mozilla/5.0 (Windows Embedded 8.1 Industry; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows Embedded CE 6.0)",
+            "Mozilla/4.0 (compatible; MSIE 5.0; Windows NT Embedded 4.0; Win64; x64)",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows Embedded for Point of Service; Win64; x64)",
+            "Mozilla/5.0 (Windows Embedded Industry; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows XP Embedded; Win64; x64)",
             // Windows RT and Windows 10 Mobile name "Windows" too, but run no
             // desktop download either; spelled out they used to fall through
             // to the Windows x64 default (or Windows ARM64 on the phone).
