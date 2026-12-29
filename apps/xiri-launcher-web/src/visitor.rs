@@ -104,6 +104,20 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows server 2012",
     "windows server 2008",
     "windows server 2003",
+    // The pre-10 server editions whose names put a word between "Windows"
+    // and "Server" miss the year tokens above, yet name "Windows" just the
+    // same: Home Server (NT 5.2/6.1), Small Business Server (NT 5.2 to
+    // 6.1) and MultiPoint Server (NT 6.1/6.2) never had an NT 10 release,
+    // so their names alone turn them away; Essential Business Server 2008
+    // (NT 6.0) is already turned away by the "essential" token below.
+    // Storage Server did reach NT 10 (2016 and newer), so only
+    // its pre-10 years are listed and the newer ones keep the download.
+    "windows home server",
+    "windows small business server",
+    "windows multipoint server",
+    "windows storage server 2012",
+    "windows storage server 2008",
+    "windows storage server 2003",
     // Windows RT tablets and Windows 10 Mobile phones name "Windows" too,
     // but neither runs a desktop download: RT only ran Store apps, and
     // the mobile release is a phone system. Spelled out they used to
@@ -1713,6 +1727,9 @@ mod tests {
             // Server 2016 and newer are NT 10-based, so spelled out by year
             // they keep the Windows download the pre-10 servers below lose.
             ("Mozilla/5.0 (Windows Server 2022; Win64; x64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
+            // Storage Server 2016 is NT 10-based too, so unlike its pre-10
+            // years below it keeps the Windows download.
+            ("Mozilla/5.0 (Windows Storage Server 2016; Win64; x64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
             // "x86-64" with a hyphen is the same 64-bit CPU, not the bare 32-bit "x86".
             ("Mozilla/5.0 (X11; Linux x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X64 }),
             ("Mozilla/5.0 (X11; FreeBSD x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::FreeBsd, arch: Arch::X64 }),
@@ -1785,6 +1802,16 @@ mod tests {
             "Mozilla/5.0 (Windows Server 2012; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows Server 2008 R2; Win64; x64) AppleWebKit/537.36",
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows Server 2003)",
+            // The pre-10 server editions with a word between "Windows" and
+            // "Server" miss the year tokens above, but name "Windows" and
+            // run no current download either.
+            "Mozilla/5.0 (Windows Home Server 2011; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Small Business Server 2011; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Essential Business Server 2008; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows MultiPoint Server 2012; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Storage Server 2012; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Storage Server 2008; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows Storage Server 2003)",
             // Windows RT and Windows 10 Mobile name "Windows" too, but run no
             // desktop download either; spelled out they used to fall through
             // to the Windows x64 default (or Windows ARM64 on the phone).
