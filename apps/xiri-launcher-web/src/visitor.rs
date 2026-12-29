@@ -185,6 +185,22 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows rt",
     "windows 10 mobile",
     "win10 mobile",
+    // NT 10-based editions that still run no desktop download name
+    // "Windows" the same way: IoT Core has no desktop shell, Team is
+    // the Surface Hub system, Holographic is the headset system (the
+    // HoloLens token below only covers agents that name the device),
+    // and S mode only runs Store apps until switched out of. IoT
+    // Enterprise is a full desktop system and stays unlisted, as do
+    // the ordinary Windows 10/11 editions. The S tokens carry their
+    // delimiters so a following word starting with "s" stays out.
+    "windows 10 iot core",
+    "windows iot core",
+    "windows 10 team",
+    "windows holographic",
+    "windows 10 s;",
+    "windows 10 s)",
+    "windows 10 s mode",
+    "windows 11 s mode",
     // Classic Mac OS (1 to 9) names "Mac OS" too, but it predates Mac OS X
     // and runs no current download; spelled out without a PowerPC CPU it used
     // to read as the Mac x64 default. The 68K machines of that era are turned
@@ -1789,6 +1805,9 @@ mod tests {
             // Storage Server 2016 is NT 10-based too, so unlike its pre-10
             // years below it keeps the Windows download.
             ("Mozilla/5.0 (Windows Storage Server 2016; Win64; x64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
+            // IoT Enterprise is a full NT 10 desktop system, unlike the
+            // IoT Core/Team/Holographic/S mode editions turned away below.
+            ("Mozilla/5.0 (Windows 10 IoT Enterprise; Win64; x64) AppleWebKit/537.36", Platform { os: Os::Windows, arch: Arch::X64 }),
             // "x86-64" with a hyphen is the same 64-bit CPU, not the bare 32-bit "x86".
             ("Mozilla/5.0 (X11; Linux x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::Linux, arch: Arch::X64 }),
             ("Mozilla/5.0 (X11; FreeBSD x86-64; rv:128.0) Gecko/20100101 Firefox/128.0", Platform { os: Os::FreeBsd, arch: Arch::X64 }),
@@ -1911,6 +1930,17 @@ mod tests {
             "Mozilla/5.0 (Windows RT 8.1) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows 10 Mobile; ARM64) AppleWebKit/537.36",
             "Mozilla/5.0 (Win10 Mobile; ARM64) AppleWebKit/537.36",
+            // NT 10-based editions without a desktop still name "Windows",
+            // but run no desktop download: IoT Core, Team (Surface Hub),
+            // Holographic (headsets) and S mode (Store apps only).
+            "Mozilla/5.0 (Windows 10 IoT Core; ARM64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows IoT Core; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 Team; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Holographic; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 S; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 S) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 S mode; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 S mode; Win64; x64) AppleWebKit/537.36",
             // Classic Mac OS names "Mac OS" but predates Mac OS X and runs no
             // current download; spelled out it used to fall through to the
             // Mac x64 default, as did a 68K Macintosh naming no Mac OS at all.
