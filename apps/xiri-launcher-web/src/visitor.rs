@@ -213,6 +213,16 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows 11 se ",
     "windows server core",
     "nano server",
+    // The S mode editions are also spelled the official way, with the
+    // "in" between the release and the mode ("Windows 11 Home in S
+    // mode"), which the "windows 10 s mode" tokens above miss; and
+    // Windows 10X, the cancelled dual-screen system, would only have
+    // run Store and containerized apps, never an arbitrary desktop
+    // download. Both name "Windows" and used to read as the x64
+    // default. The plain "in s mode" phrase only ever describes
+    // Windows, so one token covers every release spelling.
+    "in s mode",
+    "windows 10x",
     // Classic Mac OS (1 to 9) names "Mac OS" too, but it predates Mac OS X
     // and runs no current download; spelled out without a PowerPC CPU it used
     // to read as the Mac x64 default. The 68K machines of that era are turned
@@ -1962,6 +1972,12 @@ mod tests {
             "Mozilla/5.0 (Windows Server Core 2022; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows Nano Server; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Nano Server; Win64; x64) AppleWebKit/537.36",
+            // S mode spelled the official way, with "in" before the
+            // mode, and the cancelled Windows 10X take no desktop
+            // download either.
+            "Mozilla/5.0 (Windows 10 in S mode; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 Home in S mode; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10X; Win64; x64) AppleWebKit/537.36",
             // Classic Mac OS names "Mac OS" but predates Mac OS X and runs no
             // current download; spelled out it used to fall through to the
             // Mac x64 default, as did a 68K Macintosh naming no Mac OS at all.
