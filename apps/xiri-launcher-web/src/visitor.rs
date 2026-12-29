@@ -106,10 +106,23 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     // every current download; spelled out with an Intel CPU or none at all
     // it used to read as the Mac x64 default. Both the underscored and the
     // dotted spellings agents use are covered.
-    "mac os x 10_5",
-    "mac os x 10_4",
-    "mac os x 10.5",
-    "mac os x 10.4",
+    // The same 10.4/10.5 spelled the shorter ways the desktop check
+    // below also accepts ("MacOS", "OSX", "OS X" without the word Mac)
+    // predate every current download just the same; without these
+    // they used to read as the Mac x64 default. The "os x" tokens
+    // also cover the "Mac OS X" spelling, which contains them.
+    "macos 10_5",
+    "macos 10_4",
+    "macos 10.5",
+    "macos 10.4",
+    "osx 10_5",
+    "osx 10_4",
+    "osx 10.5",
+    "osx 10.4",
+    "os x 10_5",
+    "os x 10_4",
+    "os x 10.5",
+    "os x 10.4",
     // Mac OS X 10.2/10.3 (Jaguar/Panther) is older still and names "Mac OS"
     // too; spelled out with no PowerPC CPU named it used to read as the
     // Mac x64 default. Both spellings agents use are covered, as above.
@@ -1792,6 +1805,21 @@ mod tests {
             "Mozilla/5.0 (OS X 10_8_5; x86_64) AppleWebKit/536.30",
             "Mozilla/5.0 (OS X 10.9; x86_64) AppleWebKit/537.78",
             "Mozilla/5.0 (OS X 10.8; x86_64) AppleWebKit/536.30",
+            // 10.4/10.5 in the shorter spellings the desktop check accepts
+            // likewise predates every current download, not the Mac x64
+            // default.
+            "Mozilla/5.0 (Macintosh; Intel MacOS 10_5_8) AppleWebKit/534.50",
+            "Mozilla/5.0 (Macintosh; U; Intel MacOS 10_4_11; en) AppleWebKit/523.12",
+            "Mozilla/5.0 (Macintosh; U; MacOS 10.5; en-US) AppleWebKit/523.12",
+            "Mozilla/5.0 (Macintosh; U; MacOS 10.4; en-US) AppleWebKit/523.12",
+            "Mozilla/5.0 (OSX 10_5_8; x86_64) AppleWebKit/534.50",
+            "Mozilla/5.0 (OSX 10_4_11; x86_64) AppleWebKit/523.12",
+            "Mozilla/5.0 (OSX 10.5; x86_64) AppleWebKit/523.12",
+            "Mozilla/5.0 (OSX 10.4; x86_64) AppleWebKit/523.12",
+            "Mozilla/5.0 (OS X 10_5_8; x86_64) AppleWebKit/534.50",
+            "Mozilla/5.0 (OS X 10_4_11; x86_64) AppleWebKit/523.12",
+            "Mozilla/5.0 (OS X 10.5; x86_64) AppleWebKit/523.12",
+            "Mozilla/5.0 (OS X 10.4; x86_64) AppleWebKit/523.12",
             // 10.6/10.7 in the shorter spellings the desktop check accepts
             // likewise predates every current download, not the Mac x64
             // default.
