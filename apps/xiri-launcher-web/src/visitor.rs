@@ -95,23 +95,40 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows rt",
     "windows 10 mobile",
     "win10 mobile",
-    // Classic Mac OS (5 to 9) names "Mac OS" too, but it predates Mac OS X
+    // Classic Mac OS (1 to 9) names "Mac OS" too, but it predates Mac OS X
     // and runs no current download; spelled out without a PowerPC CPU it used
     // to read as the Mac x64 default. The 68K machines of that era are turned
-    // away by the CPU list below.
+    // away by the CPU list below. The release 1 tokens carry the delimiter
+    // that follows them, because a bare "mac os 1" is also a prefix of the
+    // two-digit releases that must keep their download.
     "mac os 9",
     "mac os 8",
     "mac os 7",
     "mac os 6",
     "mac os 5",
+    "mac os 4",
+    "mac os 3",
+    "mac os 2",
+    "mac os 1.",
+    "mac os 1;",
+    "mac os 1)",
+    "mac os 1 ",
     // The same classic releases spelled without the space ("MacOS 9")
     // name the shorter form the desktop check below also accepts, and
-    // without these they used to read as the Mac x64 default.
+    // without these they used to read as the Mac x64 default. The
+    // release 1 tokens carry their delimiters for the same reason.
     "macos 9",
     "macos 8",
     "macos 7",
     "macos 6",
     "macos 5",
+    "macos 4",
+    "macos 3",
+    "macos 2",
+    "macos 1.",
+    "macos 1;",
+    "macos 1)",
+    "macos 1 ",
     // Mac OS X 10.4/10.5 (Tiger/Leopard) names "Mac OS" too, but it predates
     // every current download; spelled out with an Intel CPU or none at all
     // it used to read as the Mac x64 default. Both the underscored and the
@@ -1749,6 +1766,10 @@ mod tests {
             "Mozilla/3.0 (Macintosh; I; Mac OS 7.6)",
             "Mozilla/3.0 (Macintosh; I; Mac OS 6.0.8)",
             "Mozilla/3.0 (Macintosh; I; Mac OS 5.0)",
+            "Mozilla/3.0 (Macintosh; I; Mac OS 4.0)",
+            "Mozilla/3.0 (Macintosh; I; Mac OS 3.0)",
+            "Mozilla/3.0 (Macintosh; I; Mac OS 2.0)",
+            "Mozilla/3.0 (Macintosh; I; Mac OS 1.0)",
             "Mozilla/3.0 (Macintosh; I; 68K)",
             // The same classic releases spelled "MacOS" without the space
             // are still classic Mac OS, not the Mac x64 default.
@@ -1757,6 +1778,10 @@ mod tests {
             "Mozilla/3.0 (Macintosh; I; MacOS 7.6)",
             "Mozilla/3.0 (Macintosh; I; MacOS 6.0.8)",
             "Mozilla/3.0 (Macintosh; I; MacOS 5.0)",
+            "Mozilla/3.0 (Macintosh; I; MacOS 4.0)",
+            "Mozilla/3.0 (Macintosh; I; MacOS 3.0)",
+            "Mozilla/3.0 (Macintosh; I; MacOS 2.0)",
+            "Mozilla/3.0 (Macintosh; I; MacOS 1.0)",
             // Mac OS X 10.4/10.5 predates every current download too; with an
             // Intel CPU or none at all it used to read as the Mac x64 default.
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_5_8) AppleWebKit/534.50",
