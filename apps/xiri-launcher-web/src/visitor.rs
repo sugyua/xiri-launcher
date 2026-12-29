@@ -127,6 +127,18 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows web server",
     "windows compute cluster server",
     "windows unified data storage server",
+    // The pre-10 client/embedded editions spelled out by name miss the
+    // NT-version and year tokens above, yet name "Windows" just the
+    // same: Fundamentals for Legacy PCs (NT 5.1), Thin PC (NT 6.1) and
+    // the Embedded POSReady/Standard/Enterprise lines (NT 5.1 to 6.2)
+    // never had an NT 10 release under these names, so their names
+    // alone turn them away. The NT 10-based IoT editions spell
+    // "Windows 10 IoT" and stay unlisted.
+    "windows fundamentals",
+    "windows thin pc",
+    "windows embedded posready",
+    "windows embedded standard",
+    "windows embedded enterprise",
     // Windows RT tablets and Windows 10 Mobile phones name "Windows" too,
     // but neither runs a desktop download: RT only ran Store apps, and
     // the mobile release is a phone system. Spelled out they used to
@@ -1825,6 +1837,14 @@ mod tests {
             "Mozilla/5.0 (Windows Web Server 2008; Win64; x64) AppleWebKit/537.36",
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows Compute Cluster Server 2003)",
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows Unified Data Storage Server 2003)",
+            // The pre-10 client/embedded editions spelled out by name
+            // miss the tokens above, but name "Windows" and run no
+            // current download either.
+            "Mozilla/4.0 (compatible; MSIE 6.0; Windows Fundamentals for Legacy PCs)",
+            "Mozilla/5.0 (Windows Thin PC; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 8.0; Windows Embedded POSReady 2009)",
+            "Mozilla/5.0 (Windows Embedded Standard 7; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Embedded Enterprise; Win64; x64) AppleWebKit/537.36",
             // Windows RT and Windows 10 Mobile name "Windows" too, but run no
             // desktop download either; spelled out they used to fall through
             // to the Windows x64 default (or Windows ARM64 on the phone).
