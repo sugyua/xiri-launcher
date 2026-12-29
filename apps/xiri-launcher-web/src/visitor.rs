@@ -166,6 +166,14 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "mac os x 10_12",
     "mac os x 10.13",
     "mac os x 10.12",
+    // macOS 10.14 (Mojave) likewise predates the macOS 11.0 minimum, so
+    // spelled out with an Intel CPU or none at all it used to read as the
+    // Mac x64 default. Both spellings agents use are covered, as above.
+    // 10.15 is deliberately not listed: modern browsers freeze the agent
+    // at 10_15_7 on macOS 11 and newer, so blocking it would turn away
+    // supported Macs.
+    "mac os x 10_14",
+    "mac os x 10.14",
     // Other phone, tablet and TV systems that name a desktop OS they cannot run downloads
     // for: Tizen and webOS claim Linux, BlackBerry, KaiOS and Symbian claim Linux or Windows,
     // and Opera Mini/Mobi and IEMobile are phone browsers whatever system they name.
@@ -1663,6 +1671,12 @@ mod tests {
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_12_6) AppleWebKit/603.3.8",
             "Mozilla/5.0 (Macintosh; U; Mac OS X 10.13; en-US) AppleWebKit/605.1.15",
             "Mozilla/5.0 (Macintosh; U; Mac OS X 10.12; en-US) AppleWebKit/603.3.8",
+            // macOS 10.14 likewise predates the macOS 11.0 minimum; with
+            // an Intel CPU or none named it used to read as the Mac x64
+            // default. (10.15 stays supported: it is the frozen agent
+            // string modern browsers send on macOS 11 and newer.)
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_6) AppleWebKit/605.1.15",
+            "Mozilla/5.0 (Macintosh; U; Mac OS X 10.14; en-US) AppleWebKit/605.1.15",
             // Phone, tablet and TV systems naming a desktop OS they cannot run downloads for.
             "Mozilla/5.0 (Linux; Tizen 2.4; SM-Z130H) AppleWebKit/537.36",
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36",
