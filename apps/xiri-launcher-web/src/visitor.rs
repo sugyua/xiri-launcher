@@ -201,6 +201,18 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows 10 s)",
     "windows 10 s mode",
     "windows 11 s mode",
+    // The other NT 10-based editions that name "Windows" but take no
+    // desktop download: Windows 11 SE (the education edition) only runs
+    // approved apps and cannot install arbitrary desktop programs, and
+    // Server Core and Nano Server have no desktop shell at all. The SE
+    // tokens carry their delimiters, like the S tokens above, so a
+    // following word starting with "se" stays out; ordinary Windows
+    // Server releases keep their download, as the desktop table shows.
+    "windows 11 se;",
+    "windows 11 se)",
+    "windows 11 se ",
+    "windows server core",
+    "nano server",
     // Classic Mac OS (1 to 9) names "Mac OS" too, but it predates Mac OS X
     // and runs no current download; spelled out without a PowerPC CPU it used
     // to read as the Mac x64 default. The 68K machines of that era are turned
@@ -1941,6 +1953,15 @@ mod tests {
             "Mozilla/5.0 (Windows 10 S) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows 10 S mode; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows 11 S mode; Win64; x64) AppleWebKit/537.36",
+            // Windows 11 SE only runs approved apps, and Server Core and
+            // Nano Server have no desktop shell, so none of them takes
+            // the desktop download either.
+            "Mozilla/5.0 (Windows 11 SE; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 SE) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 SE Education; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Server Core 2022; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Nano Server; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Nano Server; Win64; x64) AppleWebKit/537.36",
             // Classic Mac OS names "Mac OS" but predates Mac OS X and runs no
             // current download; spelled out it used to fall through to the
             // Mac x64 default, as did a 68K Macintosh naming no Mac OS at all.
