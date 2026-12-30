@@ -243,6 +243,21 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     // Windows, so one token covers every release spelling.
     "in s mode",
     "windows 10x",
+    // The install/recovery environments and the modular core name
+    // "Windows" too, but none of them is a desktop that takes the
+    // download: Windows PE (the preinstallation environment, spelled
+    // out) and the Windows Recovery Environment only run setup and
+    // repair tools, and Windows Core OS is the shell-less modular
+    // base under editions like 10X and Holographic. The PE tokens
+    // carry their delimiters, like the S tokens above, so a word
+    // starting with "pe" after "Windows" stays out; the short
+    // WinPE/WinRE spellings never named a platform and stay that way.
+    "windows pe;",
+    "windows pe)",
+    "windows pe ",
+    "windows preinstallation",
+    "windows recovery environment",
+    "windows core os",
     // Classic Mac OS (1 to 9) names "Mac OS" too, but it predates Mac OS X
     // and runs no current download; spelled out without a PowerPC CPU it used
     // to read as the Mac x64 default. The 68K machines of that era are turned
@@ -2008,6 +2023,15 @@ mod tests {
             "Mozilla/5.0 (Windows 11 SE Education; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows Server Core 2022; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows Nano Server; Win64; x64) AppleWebKit/537.36",
+            // Windows PE, the Recovery Environment and Core OS name
+            // "Windows" but are setup/repair/shell-less systems, not
+            // desktops that take the download.
+            "Mozilla/5.0 (Windows PE; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows PE) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows PE 10.0; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Preinstallation Environment; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Recovery Environment; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Core OS; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Nano Server; Win64; x64) AppleWebKit/537.36",
             // S mode spelled the official way, with "in" before the
             // mode, and the cancelled Windows 10X take no desktop
