@@ -258,6 +258,19 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows preinstallation",
     "windows recovery environment",
     "windows core os",
+    // The headset and meeting-room systems are also spelled without
+    // the release the tokens above expect: Windows Mixed Reality is
+    // the Holographic headset system under its product name, Windows
+    // Team is the Surface Hub system without the 10, and an agent
+    // naming the Surface Hub itself names that same meeting-room
+    // board. None of them takes the desktop download. The Team
+    // tokens carry their delimiters, like the S tokens above, so a
+    // following Teams app name stays out.
+    "windows mixed reality",
+    "windows team;",
+    "windows team)",
+    "windows team ",
+    "surface hub",
     // Classic Mac OS (1 to 9) names "Mac OS" too, but it predates Mac OS X
     // and runs no current download; spelled out without a PowerPC CPU it used
     // to read as the Mac x64 default. The 68K machines of that era are turned
@@ -2033,6 +2046,14 @@ mod tests {
             "Mozilla/5.0 (Windows Recovery Environment; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows Core OS; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Nano Server; Win64; x64) AppleWebKit/537.36",
+            // Mixed Reality headsets, the bare Team edition and the
+            // Surface Hub board itself name "Windows" but take no
+            // desktop download either.
+            "Mozilla/5.0 (Windows Mixed Reality; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Team; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Team) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows Team Edition; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows NT 10.0; Surface Hub; Win64; x64) AppleWebKit/537.36",
             // S mode spelled the official way, with "in" before the
             // mode, and the cancelled Windows 10X take no desktop
             // download either.
