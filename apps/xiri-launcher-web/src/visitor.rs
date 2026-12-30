@@ -199,8 +199,28 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows holographic",
     "windows 10 s;",
     "windows 10 s)",
-    "windows 10 s mode",
-    "windows 11 s mode",
+    "windows 10 s ",
+    "windows 11 s;",
+    "windows 11 s)",
+    "windows 11 s ",
+    // The S editions are also spelled with the base edition between the
+    // release and the S ("Windows 10 Home S", "Windows 11 Pro S"),
+    // which the bare-S tokens above miss; they run Store apps only
+    // just the same. The delimiters keep a following word starting
+    // with "s" out, as above, and the space form also covers the
+    // "Home S mode" spelling.
+    "windows 10 home s;",
+    "windows 10 home s)",
+    "windows 10 home s ",
+    "windows 11 home s;",
+    "windows 11 home s)",
+    "windows 11 home s ",
+    "windows 10 pro s;",
+    "windows 10 pro s)",
+    "windows 10 pro s ",
+    "windows 11 pro s;",
+    "windows 11 pro s)",
+    "windows 11 pro s ",
     // The other NT 10-based editions that name "Windows" but take no
     // desktop download: Windows 11 SE (the education edition) only runs
     // approved apps and cannot install arbitrary desktop programs, and
@@ -215,7 +235,7 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "nano server",
     // The S mode editions are also spelled the official way, with the
     // "in" between the release and the mode ("Windows 11 Home in S
-    // mode"), which the "windows 10 s mode" tokens above miss; and
+    // mode"), which the bare-S tokens above miss; and
     // Windows 10X, the cancelled dual-screen system, would only have
     // run Store and containerized apps, never an arbitrary desktop
     // download. Both name "Windows" and used to read as the x64
@@ -1963,6 +1983,23 @@ mod tests {
             "Mozilla/5.0 (Windows 10 S) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows 10 S mode; Win64; x64) AppleWebKit/537.36",
             "Mozilla/5.0 (Windows 11 S mode; Win64; x64) AppleWebKit/537.36",
+            // The bare S without "mode", and the Home/Pro S spellings,
+            // are the same Store-only editions.
+            "Mozilla/5.0 (Windows 11 S; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 S) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 S Education; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 Home S; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 Home S) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 Home S mode; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 Home S; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 Pro S; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 Pro S) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 Pro S Education; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 Pro S; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 Home S) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 Home S mode; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 10 Pro S mode; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/5.0 (Windows 11 Pro S) AppleWebKit/537.36",
             // Windows 11 SE only runs approved apps, and Server Core and
             // Nano Server have no desktop shell, so none of them takes
             // the desktop download either.
