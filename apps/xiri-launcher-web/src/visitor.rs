@@ -129,38 +129,24 @@ const NO_PLATFORM_TOKENS: &[&str] = &[
     "windows unified data storage server",
     // The pre-10 client/embedded editions spelled out by name miss the
     // NT-version and year tokens above, yet name "Windows" just the
-    // same: Fundamentals for Legacy PCs (NT 5.1), Thin PC (NT 6.1) and
-    // the Embedded POSReady/Standard/Enterprise lines (NT 5.1 to 6.2)
+    // same: Fundamentals for Legacy PCs (NT 5.1) and Thin PC (NT 6.1)
     // never had an NT 10 release under these names, so their names
-    // alone turn them away. The NT 10-based IoT editions spell
-    // "Windows 10 IoT" and stay unlisted.
+    // alone turn them away.
     "windows fundamentals",
     "windows thin pc",
-    "windows embedded posready",
-    "windows embedded standard",
-    "windows embedded enterprise",
-    // The other Embedded lines name "Windows" the same way and run no
-    // desktop download either: Compact (the CE successor), Handheld
-    // (enterprise PDAs), Automotive (cars) and NavReady (GPS units)
-    // are CE-based, and Embedded 8/8.1 (NT 6.2/6.3, the Industry
-    // line included) is below the Windows 10 minimum. Embedded 8
-    // Standard is already turned away by the Standard token above.
-    "windows embedded compact",
-    "windows embedded handheld",
-    "windows embedded automotive",
-    "windows embedded navready",
-    "windows embedded 8",
-    // The remaining Embedded names miss the tokens above the same way:
-    // Embedded CE (the CE line under its later name, which contains no
-    // "windows ce"), NT Embedded 4.0 (which contains no "windows nt 4"),
-    // Embedded for Point of Service (the XP-based point-of-sale line)
-    // and Embedded Industry spelled without the 8.1 all name "Windows"
-    // and run no desktop download. XP Embedded needs no token of its
-    // own: it already contains "windows xp" above.
-    "windows embedded ce",
+    // Every Embedded line is pre-10 or CE-based and runs no desktop
+    // download: POSReady/Standard/Enterprise (NT 5.1 to 6.2), Compact,
+    // Handheld, Automotive and NavReady (CE-based), Embedded 8/8.1
+    // (NT 6.2/6.3, Industry included), Embedded CE and Embedded for
+    // Point of Service. One generic token covers them all, and also
+    // the bare name and the year/version spellings ("Windows Embedded
+    // 2009", "Windows Embedded 7") that no qualified token caught.
+    // NT Embedded 4.0 contains no "windows embedded", so it keeps its
+    // own token; XP Embedded already contains "windows xp" above.
+    // The NT 10-based IoT editions spell "Windows 10 IoT", never
+    // "Embedded", and stay unlisted.
+    "windows embedded",
     "windows nt embedded",
-    "windows embedded for point of service",
-    "windows embedded industry",
     // The classic Windows releases spelled by edition name miss the
     // version tokens above, yet name "Windows" just the same:
     // Millennium Edition is ME, for Workgroups is 3.11, and the NT
@@ -1982,6 +1968,11 @@ mod tests {
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows Embedded for Point of Service; Win64; x64)",
             "Mozilla/5.0 (Windows Embedded Industry; Win64; x64) AppleWebKit/537.36",
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows XP Embedded; Win64; x64)",
+            // The bare Embedded name and its year/version spellings
+            // name "Windows" just the same and run no desktop download.
+            "Mozilla/5.0 (Windows Embedded; Win64; x64) AppleWebKit/537.36",
+            "Mozilla/4.0 (compatible; MSIE 8.0; Windows Embedded 2009)",
+            "Mozilla/5.0 (Windows Embedded 7; Win64; x64) AppleWebKit/537.36",
             // Classic Windows spelled by edition name still names
             // "Windows", but runs no current download either.
             "Mozilla/4.0 (compatible; MSIE 6.0; Windows Millennium Edition)",
